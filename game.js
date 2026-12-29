@@ -30,6 +30,7 @@ const state = {
   nextWindAudioUpdate: 0,
   nextFootstepAt: 0,
   draggingSetting: "",
+  endScreenSelection: 0,
   lastScareZone: "",
   cinematic: {
     active: false,
@@ -175,6 +176,13 @@ const puzzles = {
     complete: false,
   },
 };
+
+const endingPages = [
+  "THE WHALE IS NOT BOUND TO THE DOCK. THE DOCK WAS BUILT AROUND ITS HEART.",
+  "THE ANCIENT WINCHES DO NOT HOLD THE GIANT DOWN. THEY CARRY ITS RHYTHM THROUGH THE CLOUDS.",
+  "EACH DOCK IS A RESONATOR. TOGETHER, THEY KEEP THE CLOUD SEA ALOFT.",
+  "THE LAST KEEPER'S NOTE: WE DID NOT MAKE A PRISON. WE MADE A PROMISE TO KEEP THE SKY.",
+];
 
 const tutorial = {
   active: true,
@@ -448,7 +456,7 @@ function isRecord(value) {
 function checkpointForLevel(level) {
   const starts = {
     1: 170,
-    2: world.level2Start + 35,
+    2: world.level2Start + 110,
     3: world.level3Start + 35,
     4: world.level4Start + 35,
     5: world.level5Start + 35,
@@ -526,6 +534,10 @@ function createSaveData() {
     discoveredCaches: world.energyTokens
       .filter((token) => token.hidden && token.discovered)
       .map((token) => token.id),
+    endingPage:
+      state.cinematic.active && state.cinematic.kind === "ending"
+        ? state.cinematic.index
+        : null,
     energy: bolometer.energy,
     health: player.health,
   };
@@ -559,6 +571,11 @@ function validSaveData(data) {
     !Array.isArray(data.discoveredTargets) ||
     !Array.isArray(data.collectedTokens) ||
     !Array.isArray(data.discoveredCaches) ||
+    (data.endingPage !== undefined &&
+      data.endingPage !== null &&
+      (!Number.isInteger(data.endingPage) ||
+        data.endingPage < 0 ||
+        data.endingPage >= endingPages.length)) ||
     !Number.isFinite(data.energy) ||
     !Number.isFinite(data.health)
   ) {
@@ -796,6 +813,14 @@ function loadGame() {
   bolometer.sensorReading = "AWAITING SCAN";
   bolometer.sensorStatus = "STANDBY";
   state.cinematic = { active: false, kind: "", pages: [], index: 0 };
+  if (puzzles.heart.endingStarted && !puzzles.heart.complete) {
+    state.cinematic = {
+      active: true,
+      kind: "ending",
+      pages: endingPages,
+      index: Number.isInteger(data.endingPage) ? data.endingPage : 0,
+    };
+  }
   state.lastScareZone = "";
   resetTutorial();
   if (checkpointLevel > 1) tutorial.active = false;
@@ -831,6 +856,7 @@ function advanceCinematic() {
   if (state.cinematic.index < state.cinematic.pages.length - 1) {
     state.cinematic.index += 1;
     playTone(180 + state.cinematic.index * 24, 0.42, 0.04, "sine");
+    if (state.cinematic.kind === "ending") saveGame();
     return;
   }
 
@@ -843,6 +869,9 @@ function advanceCinematic() {
     showMessage("THE SKY REMEMBERS // THE WHALE'S HEART");
     playTone(220, 1.8, 0.075, "sine");
     saveGame();
+    state.screen = "victory";
+    state.fade = 1;
+    state.endScreenSelection = 0;
   }
 }
 
@@ -869,6 +898,7 @@ function switchScreen(screen) {
   state.screen = screen;
   state.fade = 1;
   state.selected = 0;
+  state.endScreenSelection = 0;
   state.hovered = -1;
   state.rawMouse = null;
   updateAmbienceForLevel(screen === "game" ? world.currentLevel : 0);
@@ -1449,7 +1479,9 @@ function updatePlayer(dt, time) {
   player.ridingPlatform = null;
   resolveVerticalCollisions();
   checkStormHazards(time);
+  if (state.screen !== "game") return;
   updateShadowThreat(dt, time);
+  if (state.screen !== "game") return;
   if (player.y > HEIGHT + 180) resetPlayer();
 
   if (player.grounded && Math.abs(player.vx) > 12) {
@@ -1708,7 +1740,10 @@ function updateShadowThreat(dt, time) {
 function damagePlayer(amount, message) {
   player.health = Math.max(0, player.health - amount);
   if (player.health === 0) {
-    resetPlayer("SUIT FAILURE // CHECKPOINT RESTORED");
+    state.screen = "failure";
+    state.fade = 1;
+    state.endScreenSelection = 0;
+    showMessage("SUIT INTEGRITY LOST");
     return true;
   }
   showMessage(message);
@@ -3768,12 +3803,7 @@ function engagePuzzleNode(anchor) {
       }
       if (heart.endingStarted) return "THE HEART'S MEMORY IS ALREADY OPEN";
       heart.endingStarted = true;
-      beginCinematic("ending", [
-        "THE WHALE IS NOT BOUND TO THE DOCK. THE DOCK WAS BUILT AROUND ITS HEART.",
-        "THE ANCIENT WINCHES DO NOT HOLD THE GIANT DOWN. THEY CARRY ITS RHYTHM THROUGH THE CLOUDS.",
-        "EACH DOCK IS A RESONATOR. TOGETHER, THEY KEEP THE CLOUD SEA ALOFT.",
-        "THE LAST KEEPER'S NOTE: WE DID NOT MAKE A PRISON. WE MADE A PROMISE TO KEEP THE SKY.",
-      ]);
+      beginCinematic("ending", endingPages);
       playTone(54, 2.8, 0.07, "triangle");
       return "THE HEART'S MEMORY // RECEIVED";
     }
@@ -4812,6 +4842,101 @@ function drawCinematic(time) {
   context.restore();
 }
 
+function endScreenItems() {
+  return state.screen === "victory"
+    ? [
+        { label: "NEW GAME", action: "new" },
+        { label: "MAIN MENU", action: "menu" },
+      ]
+    : [
+        { label: "RETRY CHECKPOINT", action: "retry" },
+        { label: "MAIN MENU", action: "menu" },
+      ];
+}
+
+function endScreenRect(index) {
+  return { x: 300, y: 326 + index * 54, w: 360, h: 42 };
+}
+
+function activateEndScreenItem(index) {
+  const item = endScreenItems()[index];
+  if (!item) return;
+  if (item.action === "new") {
+    startNewGame();
+    switchScreen("game");
+  } else if (item.action === "retry") {
+    resetPlayer("CHECKPOINT RESTORED");
+    switchScreen("game");
+  } else {
+    goBack();
+  }
+}
+
+function drawEndScreen(time) {
+  const victory = state.screen === "victory";
+  context.save();
+  context.fillStyle = "rgba(2, 4, 4, 0.82)";
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+  context.fillStyle = "rgba(5, 8, 8, 0.94)";
+  context.fillRect(170, 104, 620, 334);
+  context.strokeStyle = "rgba(164, 183, 173, 0.24)";
+  context.strokeRect(170.5, 104.5, 619, 333);
+  context.textAlign = "center";
+  context.fillStyle = victory ? "#bdcec4" : "#c29c92";
+  context.font = "700 10px 'Segoe UI', sans-serif";
+  context.fillText(
+    victory ? "ABYSSAL ARCHIVE // SIGNAL RESTORED" : "ABYSSAL ARCHIVE // FIELD FAILURE",
+    WIDTH / 2,
+    151,
+  );
+  context.fillStyle = "#e0e5e2";
+  context.font = "700 31px Georgia, serif";
+  context.shadowColor = victory ? "#98b7a4" : "#a06d63";
+  context.shadowBlur = 4 + (Math.sin(time * 0.002) + 1) * 2;
+  context.fillText(victory ? "THE SKY REMEMBERS" : "SIGNAL LOST", WIDTH / 2, 195);
+  context.shadowBlur = 0;
+  context.fillStyle = "#899791";
+  context.font = "500 12px 'Segoe UI', sans-serif";
+  context.fillText(
+    victory
+      ? "THE FIVE DOCKS SING. THE CLOUD SEA HOLDS."
+      : `SUIT INTEGRITY FAILED // CHECKPOINT ${world.checkpoint.level}`,
+    WIDTH / 2,
+    226,
+  );
+  context.fillStyle = "#69766f";
+  context.font = "500 11px 'Segoe UI', sans-serif";
+  context.fillText(
+    victory
+      ? "THE ARCHIVE IS COMPLETE. THE WHALE IS FREE TO CARRY THE SKY."
+      : "YOUR FIELD LOG AND PUZZLE PROGRESS ARE PRESERVED.",
+    WIDTH / 2,
+    251,
+  );
+
+  endScreenItems().forEach((item, index) => {
+    const rect = endScreenRect(index);
+    const active = state.endScreenSelection === index;
+    context.fillStyle = active
+      ? "rgba(172, 188, 180, 0.12)"
+      : "rgba(70, 82, 77, 0.08)";
+    context.fillRect(rect.x, rect.y, rect.w, rect.h);
+    context.strokeStyle = active
+      ? "rgba(183, 198, 190, 0.48)"
+      : "rgba(120, 137, 128, 0.18)";
+    context.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1);
+    context.fillStyle = active ? "#e1e8e3" : "#8d9993";
+    context.font = active
+      ? "700 13px 'Segoe UI', sans-serif"
+      : "600 12px 'Segoe UI', sans-serif";
+    context.fillText(item.label, WIDTH / 2, rect.y + 26);
+  });
+  context.fillStyle = "#56635c";
+  context.font = "600 8px 'Segoe UI', sans-serif";
+  context.fillText("ARROWS // SELECT     ENTER // CONFIRM     ESC // MENU", WIDTH / 2, 421);
+  context.restore();
+}
+
 function activateMainItem(index) {
   startAmbience();
   const action = mainItems[index].action;
@@ -4820,7 +4945,9 @@ function activateMainItem(index) {
     startNewGame();
     switchScreen("game");
   } else if (action === "continue") {
-    if (loadGame()) switchScreen("game");
+    if (loadGame()) {
+      switchScreen(puzzles.heart.complete ? "victory" : "game");
+    }
   } else if (action === "settings") switchScreen("settings");
   else if (action === "controls") switchScreen("controls");
   else if (action === "credits") switchScreen("credits");
@@ -4829,6 +4956,7 @@ function activateMainItem(index) {
 
 function goBack() {
   if (state.screen === "game") saveGame();
+  if (state.screen === "failure") resetPlayer("CHECKPOINT STORED");
   state.cinematic.active = false;
   if (world.currentLevel === 5) {
     world.shadowThreat.state = "hidden";
@@ -4865,6 +4993,9 @@ function draw(time) {
   if (state.screen === "game") {
     drawWorld(time);
     drawCinematic(time);
+  } else if (state.screen === "victory" || state.screen === "failure") {
+    drawWorld(time);
+    drawEndScreen(time);
   }
   if (!state.cinematic.active) drawMessage();
   context.restore();
@@ -4932,6 +5063,12 @@ canvas.addEventListener("mousemove", (event) => {
     mainItems.forEach((_, index) => {
       if (pointInRect(state.mouse, menuRect(index))) state.hovered = index;
     });
+  } else if (state.screen === "victory" || state.screen === "failure") {
+    endScreenItems().forEach((_, index) => {
+      if (pointInRect(state.mouse, endScreenRect(index))) {
+        state.endScreenSelection = index;
+      }
+    });
   }
 });
 
@@ -4954,6 +5091,12 @@ canvas.addEventListener("click", (event) => {
   if (state.screen === "main") {
     mainItems.forEach((_, index) => {
       if (pointInRect(point, menuRect(index))) activateMainItem(index);
+    });
+    return;
+  }
+  if (state.screen === "victory" || state.screen === "failure") {
+    endScreenItems().forEach((_, index) => {
+      if (pointInRect(point, endScreenRect(index))) activateEndScreenItem(index);
     });
     return;
   }
@@ -5057,6 +5200,22 @@ window.addEventListener("keydown", (event) => {
       }
     }
     if (event.code === "KeyR") resetDevice();
+    return;
+  }
+  if (state.screen === "victory" || state.screen === "failure") {
+    if (event.code === "ArrowUp" || event.code === "ArrowLeft") {
+      event.preventDefault();
+      state.endScreenSelection =
+        (state.endScreenSelection - 1 + endScreenItems().length) %
+        endScreenItems().length;
+    } else if (event.code === "ArrowDown" || event.code === "ArrowRight") {
+      event.preventDefault();
+      state.endScreenSelection =
+        (state.endScreenSelection + 1) % endScreenItems().length;
+    } else if (event.code === "Enter" || event.code === "Space") {
+      event.preventDefault();
+      activateEndScreenItem(state.endScreenSelection);
+    }
     return;
   }
   if (state.screen !== "main") return;

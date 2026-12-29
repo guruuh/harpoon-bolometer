@@ -44,3 +44,7 @@ locally in the browser. Continue restores the latest level checkpoint, unlocked
 and completed levels, puzzle state, discovered heat sources, and collected
 tokens. Progress autosaves after scans, mechanism interactions, token pickups,
 and checkpoint or level-completion events.
+
+The final archive sequence leads to a victory screen. Zero suit integrity opens
+a failure screen with checkpoint retry or main-menu options. Ending-cinematic
+progress is saved and can be resumed with Continue.
