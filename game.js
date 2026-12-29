@@ -53,6 +53,7 @@ const player = {
 
 const bolometer = {
   energy: 100,
+  maxEnergy: 100,
   heat: 0,
   pulse: 0,
   lockedTarget: null,
@@ -98,13 +99,20 @@ const world = {
     gust: 0,
     phase: 0,
   },
-  windTokens: Array.from({ length: 12 }, (_, index) => ({
-    x: 180 + index * 205,
-    y: 110 + (index * 67) % 270,
-    baseY: 110 + (index * 67) % 270,
-    speed: 18 + (index % 4) * 8,
-    phase: index * 1.9,
-  })),
+  energyTokens: [
+    { id: "token-01", x: 230, y: 407, baseY: 407, speed: 18, phase: 0.3, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-02", x: 480, y: 326, baseY: 326, speed: 23, phase: 1.1, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-03", x: 690, y: 402, baseY: 402, speed: 26, phase: 1.8, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-04", x: 1050, y: 308, baseY: 308, speed: 19, phase: 2.5, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-05", x: 1255, y: 402, baseY: 402, speed: 28, phase: 3.2, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-06", x: 1590, y: 328, baseY: 328, speed: 22, phase: 3.9, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-07", x: 1770, y: 402, baseY: 402, speed: 31, phase: 4.6, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-08", x: 1980, y: 405, baseY: 405, speed: 20, phase: 5.3, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-09", x: 2290, y: 405, baseY: 405, speed: 25, phase: 6, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "cache-01", x: 550, y: 226, baseY: 226, speed: 10, phase: 0.8, energy: 34, hidden: true, discovered: false, collected: false },
+    { id: "cache-02", x: 1120, y: 206, baseY: 206, speed: 12, phase: 2.7, energy: 34, hidden: true, discovered: false, collected: false },
+    { id: "cache-03", x: 1650, y: 230, baseY: 230, speed: 9, phase: 4.4, energy: 34, hidden: true, discovered: false, collected: false },
+  ],
   anchors: [
     { id: "dock", x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
     { id: "elevator", x: 1080, y: 270, radius: 68, mechanism: "ELEVATOR LOCK" },
@@ -124,6 +132,13 @@ const world = {
     { x: 1830, y: 424, w: 70, h: 16 },
   ],
 };
+
+const collectibles = {
+  count: 0,
+  hiddenCount: 0,
+  total: world.energyTokens.length,
+};
+const initialTokenPositions = world.energyTokens.map((token) => token.x);
 
 let lastTime = performance.now();
 
@@ -455,12 +470,88 @@ function updateWind(dt, time) {
       world.wind.gust * 0.5,
   );
 
-  for (const token of world.windTokens) {
+  for (const token of world.energyTokens) {
+    if (token.collected) continue;
     token.x += world.wind.direction * world.wind.intensity * token.speed * dt;
     token.y = token.baseY + Math.sin(time * 0.0015 + token.phase) * 9;
     if (token.x < 0) token.x += world.width;
     if (token.x > world.width) token.x -= world.width;
   }
+}
+
+function updateEnergyTokens(dt) {
+  const playerX = player.x + player.w * 0.5;
+  const playerY = player.y + player.h * 0.5;
+  const aim = getBolometerAim();
+
+  for (const token of world.energyTokens) {
+    if (token.collected) continue;
+
+    const dx = token.x - playerX;
+    const dy = token.y - playerY;
+    const distance = Math.hypot(dx, dy);
+
+    if (token.hidden && !token.discovered) {
+      const tokenAngle = Math.atan2(token.y - aim.originY, token.x - aim.originX);
+      let angleDifference = Math.abs(tokenAngle - aim.angle);
+      angleDifference = Math.atan2(Math.sin(angleDifference), Math.cos(angleDifference));
+      const revealedBySensor =
+        bolometer.pulse > 0 &&
+        distance <= 300 &&
+        Math.abs(angleDifference) <= 0.42;
+
+      if (distance <= 82 || revealedBySensor) {
+        token.discovered = true;
+        playTone(330, 0.42, 0.035, "sine");
+        showMessage("HIDDEN ENERGY CACHE DETECTED");
+      }
+    }
+
+    if (token.discovered && distance <= 25) {
+      collectEnergyToken(token);
+    }
+  }
+}
+
+function collectEnergyToken(token) {
+  token.collected = true;
+  collectibles.count += 1;
+  if (token.hidden) collectibles.hiddenCount += 1;
+
+  const capacityReward = token.hidden ? 15 : 4;
+  bolometer.maxEnergy += capacityReward;
+  bolometer.energy = Math.min(
+    bolometer.maxEnergy,
+    bolometer.energy + token.energy,
+  );
+
+  const milestone = collectibles.count % 4 === 0;
+  if (milestone) {
+    bolometer.energy = Math.min(bolometer.maxEnergy, bolometer.energy + 20);
+  }
+
+  startAmbience();
+  playTone(440, 0.12, 0.06, "sine");
+  playTone(token.hidden ? 660 : 550, 0.32, 0.05, "triangle", 0.1);
+  showMessage(
+    milestone
+      ? `TOKEN CACHE BONUS // ${collectibles.count}/${collectibles.total}`
+      : token.hidden
+        ? `HIDDEN CACHE // CAPACITY +${capacityReward} // ${collectibles.count}/${collectibles.total}`
+        : `ENERGY +${token.energy} // CAPACITY +${capacityReward}`,
+  );
+}
+
+function resetCollectibles() {
+  collectibles.count = 0;
+  collectibles.hiddenCount = 0;
+  bolometer.maxEnergy = 100;
+  bolometer.energy = bolometer.maxEnergy;
+  world.energyTokens.forEach((token, index) => {
+    token.collected = false;
+    token.discovered = !token.hidden;
+    token.x = initialTokenPositions[index];
+  });
 }
 
 function updatePlayer(dt, time) {
@@ -516,6 +607,7 @@ function updatePlayer(dt, time) {
     if (player.sensor === 0) player.sensorReady = true;
   }
   updateBolometer(dt);
+  updateEnergyTokens(dt);
 }
 
 function resolveHorizontalCollisions() {
@@ -552,7 +644,7 @@ function resetPlayer() {
   player.y = 386;
   player.vx = 0;
   player.vy = 0;
-  bolometer.energy = 100;
+  bolometer.energy = bolometer.maxEnergy;
   bolometer.heat = 0;
   bolometer.pulse = 0;
   bolometer.lockedTarget = null;
@@ -621,7 +713,7 @@ function activateSensor() {
 
 function resetDevice() {
   startAmbience();
-  bolometer.energy = 100;
+  bolometer.energy = bolometer.maxEnergy;
   bolometer.heat = 0;
   bolometer.pulse = 0;
   bolometer.lockedTarget = null;
@@ -1056,17 +1148,49 @@ function drawChamberVisibility(time) {
 
 function drawWindTokens(time) {
   context.save();
-  for (const token of world.windTokens) {
+  for (const token of world.energyTokens) {
+    if (token.collected || (token.hidden && !token.discovered)) continue;
     const bob = Math.sin(time * 0.002 + token.phase) * 3;
     context.save();
     context.translate(token.x, token.y + bob);
-    context.rotate(world.wind.direction * world.wind.intensity * 0.15);
-    context.fillStyle = "rgba(181, 196, 188, 0.72)";
-    context.fillRect(-5, -2, 10, 4);
-    context.fillStyle = "rgba(218, 226, 221, 0.46)";
-    context.fillRect(-2, -1, 5, 2);
+    context.rotate(time * 0.0012 + token.phase);
+    const tint = token.hidden ? "#d4c99a" : "#a9c5b7";
+    context.shadowColor = tint;
+    context.shadowBlur = token.hidden ? 13 : 8;
+    context.fillStyle = tint;
+    context.beginPath();
+    context.moveTo(0, -9);
+    context.lineTo(7, 0);
+    context.lineTo(0, 9);
+    context.lineTo(-7, 0);
+    context.closePath();
+    context.fill();
+    context.shadowBlur = 0;
+    context.fillStyle = "#26332e";
+    context.fillRect(-1, -5, 2, 10);
     context.restore();
   }
+  context.restore();
+}
+
+function drawTokenCounter() {
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.88)";
+  context.fillRect(490, 24, 190, 66);
+  context.strokeStyle = "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(490.5, 24.5, 189, 65);
+  context.fillStyle = "#87958f";
+  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.textAlign = "left";
+  context.fillText("ENERGY TOKENS", 508, 47);
+  context.fillStyle = "#cbd6d0";
+  context.textAlign = "right";
+  context.font = "700 14px 'Segoe UI', sans-serif";
+  context.fillText(`${collectibles.count}/${collectibles.total}`, 662, 48);
+  context.fillStyle = "#68766f";
+  context.textAlign = "left";
+  context.font = "600 9px 'Segoe UI', sans-serif";
+  context.fillText(`HIDDEN CACHES  ${collectibles.hiddenCount}/3`, 508, 72);
   context.restore();
 }
 
@@ -1418,7 +1542,7 @@ function calculateAmbientHeat() {
 
 function updateBolometer(dt) {
   bolometer.aimingAngle = getBolometerAim().angle;
-  bolometer.energy = Math.min(100, bolometer.energy + 7 * dt);
+  bolometer.energy = Math.min(bolometer.maxEnergy, bolometer.energy + 7 * dt);
   if (!bolometer.lockedTarget) {
     bolometer.heat = calculateAmbientHeat();
   } else {
@@ -1720,6 +1844,7 @@ function drawPuzzleHud() {
 
 function drawWorldHud(time) {
   drawWindIndicator(time);
+  drawTokenCounter();
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.82)";
   context.fillRect(24, 24, 236, 66);
@@ -1733,11 +1858,20 @@ function drawWorldHud(time) {
   context.fillStyle = "#303936";
   context.fillRect(42, 58, 176, 5);
   context.fillStyle = bolometer.energy > 18 ? "#a9bbb3" : "#7c625d";
-  context.fillRect(42, 58, 176 * bolometer.energy / 100, 5);
+  context.fillRect(
+    42,
+    58,
+    176 * bolometer.energy / bolometer.maxEnergy,
+    5,
+  );
   context.fillStyle = "#9aa8a2";
   context.textAlign = "right";
   context.font = "700 9px 'Segoe UI', sans-serif";
-  context.fillText(`${Math.round(bolometer.energy)}%`, 218, 47);
+  context.fillText(
+    `${Math.round(bolometer.energy)}/${bolometer.maxEnergy}`,
+    218,
+    47,
+  );
   context.restore();
 
   drawHeatIndicator();
@@ -1798,6 +1932,7 @@ function activateMainItem(index) {
   state.clickPulse = 1;
   if (action === "new") {
     localStorage.setItem("harpoon-bolometer-save", JSON.stringify({ startedAt: Date.now(), chapter: 1 }));
+    resetCollectibles();
     resetPlayer();
     switchScreen("game");
   } else if (action === "continue") {
