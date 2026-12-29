@@ -74,6 +74,11 @@ const bolometer = {
     { id: "living", x: 2040, y: 300, intensity: 92, radius: 180, phase: 3.1, name: "LIVING HEAT", strength: "HIGH", discovered: false },
     { id: "engine", x: 920, y: 210, intensity: 55, radius: 155, phase: 2.4, name: "COLD ENGINE", strength: "MEDIUM", discovered: false },
     { id: "trace", x: 1810, y: 360, intensity: 78, radius: 165, phase: 4.1, name: "ANOMALOUS TRACE", strength: "HIGH", discovered: false },
+    { id: "echo", x: 2850, y: 270, intensity: 48, radius: 145, phase: 0.9, name: "GHOST ECHO", strength: "LOW", discovered: false },
+    { id: "core-l2", x: 3540, y: 245, intensity: 72, radius: 160, phase: 2.1, name: "RELAY CORE", strength: "MEDIUM", discovered: false },
+    { id: "storm-heart", x: 4380, y: 255, intensity: 98, radius: 180, phase: 4.8, name: "STORM HEART", strength: "HIGH", discovered: false },
+    { id: "shiver", x: 3200, y: 345, intensity: 63, radius: 150, phase: 3.5, name: "COLD SHIVER", strength: "MEDIUM", discovered: false },
+    { id: "undertow", x: 4020, y: 215, intensity: 82, radius: 175, phase: 5.7, name: "UNDERTOW TRACE", strength: "HIGH", discovered: false },
   ],
 };
 
@@ -87,6 +92,15 @@ const puzzles = {
   powerRestored: false,
   firstDoorOpen: false,
   hiddenChamberOpen: false,
+  advanced: {
+    expected: ["echo", "core-l2", "storm-heart"],
+    entered: [],
+    solved: false,
+    nodes: [],
+    powerRestored: false,
+    bulkheadOpen: false,
+    chamberOpen: false,
+  },
 };
 
 const tutorial = {
@@ -110,9 +124,12 @@ const tutorialSteps = [
 ];
 
 const world = {
-  width: 2600,
+  width: 5100,
   height: HEIGHT,
   cameraX: 0,
+  level2Start: 2600,
+  level2Unlocked: false,
+  currentLevel: 1,
   wind: {
     direction: 1,
     intensity: 0,
@@ -129,15 +146,25 @@ const world = {
     { id: "token-07", x: 1770, y: 402, baseY: 402, speed: 31, phase: 4.6, energy: 16, hidden: false, discovered: true, collected: false },
     { id: "token-08", x: 1980, y: 405, baseY: 405, speed: 20, phase: 5.3, energy: 16, hidden: false, discovered: true, collected: false },
     { id: "token-09", x: 2290, y: 405, baseY: 405, speed: 25, phase: 6, energy: 16, hidden: false, discovered: true, collected: false },
+    { id: "token-10", x: 2810, y: 305, baseY: 305, speed: 32, phase: 0.5, energy: 20, hidden: false, discovered: true, collected: false },
+    { id: "token-11", x: 3370, y: 402, baseY: 402, speed: 34, phase: 2.2, energy: 20, hidden: false, discovered: true, collected: false },
+    { id: "token-12", x: 3780, y: 302, baseY: 302, speed: 29, phase: 3.7, energy: 20, hidden: false, discovered: true, collected: false },
+    { id: "token-13", x: 4590, y: 402, baseY: 402, speed: 36, phase: 5.4, energy: 20, hidden: false, discovered: true, collected: false },
     { id: "cache-01", x: 550, y: 226, baseY: 226, speed: 10, phase: 0.8, energy: 34, hidden: true, discovered: false, collected: false },
     { id: "cache-02", x: 1120, y: 206, baseY: 206, speed: 12, phase: 2.7, energy: 34, hidden: true, discovered: false, collected: false },
     { id: "cache-03", x: 1650, y: 230, baseY: 230, speed: 9, phase: 4.4, energy: 34, hidden: true, discovered: false, collected: false },
+    { id: "cache-04", x: 3010, y: 236, baseY: 236, speed: 14, phase: 1.3, energy: 42, hidden: true, discovered: false, collected: false },
+    { id: "cache-05", x: 4180, y: 205, baseY: 205, speed: 16, phase: 3.8, energy: 42, hidden: true, discovered: false, collected: false },
   ],
   anchors: [
     { id: "dock", x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
     { id: "elevator", x: 1080, y: 270, radius: 68, mechanism: "ELEVATOR LOCK" },
     { id: "archive", x: 1700, y: 260, radius: 72, mechanism: "ARCHIVE NODE" },
     { id: "seal", x: 2180, y: 285, radius: 64, mechanism: "CHAMBER SEAL" },
+    { id: "relay-a", level: 2, x: 2920, y: 250, radius: 76, mechanism: "RELAY A" },
+    { id: "relay-b", level: 2, x: 3430, y: 260, radius: 80, mechanism: "RELAY B" },
+    { id: "relay-c", level: 2, x: 3970, y: 250, radius: 82, mechanism: "RELAY C" },
+    { id: "relay-d", level: 2, x: 4510, y: 245, radius: 86, mechanism: "CHAMBER RELAY" },
   ],
   platforms: [
     { x: 0, y: 440, w: 760, h: 100 },
@@ -150,6 +177,18 @@ const world = {
     { x: 760, y: 424, w: 60, h: 16 },
     { x: 1340, y: 424, w: 70, h: 16 },
     { x: 1830, y: 424, w: 70, h: 16 },
+    { x: 2600, y: 424, w: 90, h: 16 },
+    { x: 2690, y: 440, w: 430, h: 100 },
+    { x: 3120, y: 424, w: 100, h: 16 },
+    { x: 3220, y: 440, w: 390, h: 100 },
+    { x: 3610, y: 424, w: 90, h: 16 },
+    { x: 3700, y: 440, w: 390, h: 100 },
+    { x: 4090, y: 424, w: 100, h: 16 },
+    { x: 4190, y: 440, w: 810, h: 100 },
+    { x: 2760, y: 330, w: 170, h: 18 },
+    { x: 3290, y: 320, w: 190, h: 18 },
+    { x: 3740, y: 330, w: 190, h: 18 },
+    { x: 4270, y: 300, w: 200, h: 18 },
   ],
 };
 
@@ -490,7 +529,10 @@ function updateWind(dt, time) {
       world.wind.gust * 0.5,
   );
   const stormExposure = 0.22 + Math.min(1, player.x / 700) * 0.78;
-  world.wind.intensity = regionalIntensity * stormExposure;
+  world.wind.intensity =
+    world.currentLevel === 2
+      ? Math.min(1, regionalIntensity * 1.35)
+      : regionalIntensity * stormExposure;
 
   for (const token of world.energyTokens) {
     if (token.collected) continue;
@@ -642,7 +684,21 @@ function updatePlayer(dt, time) {
   const previousX = player.x;
   player.x += player.vx * dt;
   resolveHorizontalCollisions();
-  player.x = Math.max(0, Math.min(world.width - player.w, player.x));
+  const worldLimit = world.level2Unlocked
+    ? world.width
+    : world.level2Start;
+  player.x = Math.max(0, Math.min(worldLimit - player.w, player.x));
+  if (
+    world.level2Unlocked &&
+    player.x >= world.level2Start &&
+    world.currentLevel !== 2
+  ) {
+    world.currentLevel = 2;
+    tutorial.active = false;
+    showMessage("LEVEL 2 // MULTI-NODE DOCK");
+  } else if (player.x < world.level2Start && world.currentLevel === 2) {
+    world.currentLevel = 1;
+  }
   if (tutorial.active && tutorial.step === "move" && direction !== 0) {
     tutorial.moveDistance += Math.abs(player.x - previousX);
     if (tutorial.moveDistance >= 60) {
@@ -661,8 +717,14 @@ function updatePlayer(dt, time) {
     player.step *= 0.96;
   }
 
+  const cameraWorldLimit = world.level2Unlocked
+    ? world.width
+    : world.level2Start;
   const targetCamera = player.x - WIDTH * 0.38;
-  world.cameraX += (Math.max(0, Math.min(world.width - WIDTH, targetCamera)) - world.cameraX) * Math.min(1, 6 * dt);
+  world.cameraX +=
+    (Math.max(0, Math.min(cameraWorldLimit - WIDTH, targetCamera)) -
+      world.cameraX) *
+    Math.min(1, 6 * dt);
 
   if (!player.sensorReady) {
     player.sensor = Math.max(0, player.sensor - 55 * dt);
@@ -702,7 +764,8 @@ function overlap(a, b) {
 }
 
 function resetPlayer() {
-  player.x = 170;
+  const respawnInLevelTwo = world.currentLevel === 2;
+  player.x = respawnInLevelTwo ? world.level2Start + 35 : 170;
   player.y = 386;
   player.vx = 0;
   player.vy = 0;
@@ -719,13 +782,22 @@ function resetPlayer() {
   bolometer.scanConfidence = 0;
   bolometer.sensorReading = "AWAITING SCAN";
   bolometer.sensorStatus = "STANDBY";
-  puzzles.sequence.entered = [];
-  puzzles.sequence.solved = false;
-  puzzles.winchNodes = [];
-  puzzles.powerRestored = false;
-  puzzles.firstDoorOpen = false;
-  puzzles.hiddenChamberOpen = false;
-  world.cameraX = 0;
+  if (!respawnInLevelTwo) {
+    puzzles.sequence.entered = [];
+    puzzles.sequence.solved = false;
+    puzzles.winchNodes = [];
+    puzzles.powerRestored = false;
+    puzzles.firstDoorOpen = false;
+    puzzles.hiddenChamberOpen = false;
+    world.level2Unlocked = false;
+    puzzles.advanced.entered = [];
+    puzzles.advanced.solved = false;
+    puzzles.advanced.nodes = [];
+    puzzles.advanced.powerRestored = false;
+    puzzles.advanced.bulkheadOpen = false;
+    puzzles.advanced.chamberOpen = false;
+  }
+  world.cameraX = Math.max(0, player.x - WIDTH * 0.38);
   showMessage("RETURNED TO CHECKPOINT");
 }
 
@@ -1027,7 +1099,7 @@ function drawHangingCables(time) {
   context.save();
   context.strokeStyle = "rgba(55, 66, 62, 0.9)";
   context.lineWidth = 3;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 13; i++) {
     const x = 170 + i * 390 - world.cameraX * 0.22;
     const sway =
       world.wind.direction *
@@ -1128,7 +1200,7 @@ function industrialLightLevel(time, index) {
 
 function drawIndustrialLights(time) {
   context.save();
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 10; i++) {
     const x = 170 + i * 500 - world.cameraX;
     const y = 170 + (i % 2) * 46;
     const level =
@@ -1447,7 +1519,7 @@ function drawWorld(time) {
   context.translate(-world.cameraX * 0.28, 0);
   context.globalAlpha = 0.16;
   context.fillStyle = "#1b2522";
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 13; i++) {
     const x = i * 420 - 180;
     context.fillRect(x, 205 + (i % 3) * 38, 230, 235);
     context.fillRect(x + 45, 168 + (i % 3) * 38, 110, 272);
@@ -1470,6 +1542,35 @@ function drawWorld(time) {
   drawDarkChamber(1120, 188, 180, 252, false);
   drawMechanicalDoor(1460, 440, time, puzzles.hiddenChamberOpen);
   drawDarkChamber(2030, 210, 290, 230, puzzles.hiddenChamberOpen);
+  drawMechanicalDoor(2600, 440, time, world.level2Unlocked);
+  drawDarkChamber(2800, 182, 260, 258, puzzles.advanced.powerRestored);
+  drawMechanicalDoor(
+    3300,
+    440,
+    time,
+    puzzles.advanced.bulkheadOpen,
+  );
+  drawDarkChamber(3470, 190, 230, 250, puzzles.advanced.chamberOpen);
+  drawMechanicalDoor(
+    3940,
+    440,
+    time,
+    puzzles.advanced.chamberOpen,
+  );
+  drawDarkChamber(4100, 202, 270, 238, puzzles.advanced.chamberOpen);
+
+  context.save();
+  context.textAlign = "center";
+  context.font = "700 10px 'Segoe UI', sans-serif";
+  context.fillStyle = world.level2Unlocked
+    ? "rgba(191, 210, 201, 0.72)"
+    : "rgba(137, 151, 145, 0.58)";
+  context.fillText(
+    world.level2Unlocked ? "LEVEL 2 // STORM DOCKS" : "SEALED // RESTORE DOCK POWER",
+    2600,
+    282,
+  );
+  context.restore();
 
   context.fillStyle = "#1a2220";
   context.fillRect(0, 412, world.width, 28);
@@ -1491,6 +1592,10 @@ function drawWorld(time) {
   drawSuspendedBridge(760, 424, 60, time, 0);
   drawSuspendedBridge(1340, 424, 70, time, 1.4);
   drawSuspendedBridge(1830, 424, 70, time, 2.8);
+  drawSuspendedBridge(2700, 424, 78, time, 3.9);
+  drawSuspendedBridge(3180, 424, 68, time, 5.2);
+  drawSuspendedBridge(3650, 424, 82, time, 6.4);
+  drawSuspendedBridge(4240, 424, 74, time, 7.7);
   drawWindTokens(time);
   drawTutorialMarker(time);
 
@@ -1647,6 +1752,10 @@ function detectHeatSource() {
 }
 
 function recordHeatSequence(source) {
+  if (world.currentLevel === 2) {
+    recordAdvancedSequence(source);
+    return;
+  }
   if (puzzles.sequence.solved) return;
   const nextIndex = puzzles.sequence.entered.length;
   if (source.id === puzzles.sequence.expected[nextIndex]) {
@@ -1668,6 +1777,30 @@ function recordHeatSequence(source) {
   }
 }
 
+function recordAdvancedSequence(source) {
+  const advanced = puzzles.advanced;
+  if (advanced.solved) return;
+  const expected = advanced.expected[advanced.entered.length];
+  if (source.id !== expected) {
+    advanced.entered = [];
+    showMessage(`WRONG RELAY // RESTART WITH ${advanced.expected[0].toUpperCase()}`);
+    playTone(72, 0.6, 0.06, "sawtooth");
+    return;
+  }
+
+  advanced.entered.push(source.id);
+  if (advanced.entered.length === advanced.expected.length) {
+    advanced.solved = true;
+    const milestone = evaluateAdvancedProgress();
+    showMessage(milestone || "RELAY ORDER ACCEPTED");
+    playTone(310, 0.9, 0.06, "sine");
+  } else {
+    showMessage(
+      `RELAY ${advanced.entered.length}/3 ACCEPTED // NEXT ${advanced.expected[advanced.entered.length].toUpperCase()}`,
+    );
+  }
+}
+
 function evaluatePuzzleProgress() {
   const hadPower = puzzles.powerRestored;
   const hadFirstDoor = puzzles.firstDoorOpen;
@@ -1681,14 +1814,44 @@ function evaluatePuzzleProgress() {
     puzzles.powerRestored &&
     puzzles.sequence.solved &&
     puzzles.winchNodes.length >= 4;
+  world.level2Unlocked = puzzles.hiddenChamberOpen;
   if (!hadHiddenChamber && puzzles.hiddenChamberOpen) return "HIDDEN CHAMBER UNSEALED";
   if (!hadFirstDoor && puzzles.firstDoorOpen) return "MECHANICAL DOOR UNLOCKED";
   if (!hadPower && puzzles.powerRestored) return "DOCK POWER RESTORED";
   return "";
 }
 
+function evaluateAdvancedProgress() {
+  const advanced = puzzles.advanced;
+  const hadPower = advanced.powerRestored;
+  const hadBulkhead = advanced.bulkheadOpen;
+  const hadChamber = advanced.chamberOpen;
+  advanced.powerRestored = advanced.nodes.length >= 3;
+  advanced.bulkheadOpen = advanced.powerRestored && advanced.solved;
+  advanced.chamberOpen =
+    advanced.powerRestored &&
+    advanced.solved &&
+    advanced.nodes.length >= 4;
+  if (!hadChamber && advanced.chamberOpen) return "LEVEL 2 CHAMBER OPEN";
+  if (!hadBulkhead && advanced.bulkheadOpen) return "RELAY BULKHEAD OPEN";
+  if (!hadPower && advanced.powerRestored) return "LEVEL 2 POWER RESTORED";
+  return "";
+}
+
 function engagePuzzleNode(anchor) {
   if (!bolometer.mechanismActive) return "";
+  if (anchor.level === 2) {
+    const advanced = puzzles.advanced;
+    if (advanced.nodes.includes(anchor.id)) {
+      return `${anchor.mechanism} ALREADY LINKED`;
+    }
+    advanced.nodes.push(anchor.id);
+    const milestone = evaluateAdvancedProgress();
+    if (milestone) return milestone;
+    return advanced.powerRestored
+      ? `CHAMBER NODE ${advanced.nodes.length}/4 LINKED`
+      : `RELAY NODE ${advanced.nodes.length}/3 LINKED`;
+  }
   if (puzzles.winchNodes.includes(anchor.id)) {
     return `${anchor.mechanism} ALREADY LINKED`;
   }
@@ -1985,6 +2148,60 @@ function drawPuzzleHud() {
   context.fillStyle = "#87958f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
+  if (world.currentLevel === 2) {
+    const advanced = puzzles.advanced;
+    context.fillText("LEVEL 2 // ECHO > CORE > STORM", 42, 284);
+
+    context.fillStyle = "#26302d";
+    context.fillRect(42, 295, 176, 5);
+    context.fillStyle = advanced.solved ? "#b8cbc1" : "#84958d";
+    context.fillRect(
+      42,
+      295,
+      176 * (advanced.solved ? 1 : advanced.entered.length / 3),
+      5,
+    );
+    context.fillStyle = "#aab7b1";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.fillText(
+      advanced.solved
+        ? "RELAY ORDER // COMPLETE"
+        : `NEXT SENSOR // ${advanced.expected[advanced.entered.length].toUpperCase()}`,
+      42,
+      315,
+    );
+
+    context.fillStyle = advanced.powerRestored ? "#b8cbc1" : "#68766f";
+    context.fillText(
+      advanced.powerRestored
+        ? "STORM POWER // RESTORED"
+        : `POWER // NEEDS 3 RELAYS (${advanced.nodes.length}/3)`,
+      42,
+      336,
+    );
+    context.fillStyle = advanced.bulkheadOpen ? "#b8cbc1" : "#68766f";
+    context.fillText(
+      advanced.bulkheadOpen
+        ? "RELAY BULKHEAD // OPEN"
+        : "BULKHEAD // NEEDS ORDER + POWER",
+      42,
+      356,
+    );
+    context.fillStyle = advanced.chamberOpen ? "#d2d4ba" : "#68766f";
+    context.fillText(
+      advanced.chamberOpen
+        ? "STORM CHAMBER // UNSEALED"
+        : `CHAMBER // NEEDS 4 NODES (${advanced.nodes.length}/4)`,
+      42,
+      376,
+    );
+    context.fillStyle = "#56615c";
+    context.font = "500 8px 'Segoe UI', sans-serif";
+    context.fillText("LMB SCAN  //  RMB TETHER  //  E ENGAGE", 42, 396);
+    context.restore();
+    return;
+  }
+
   context.fillText("PUZZLE // SCAN WEAK > CORE > LIVING", 42, 284);
 
   context.fillStyle = "#26302d";
@@ -2125,6 +2342,7 @@ function activateMainItem(index) {
   if (action === "new") {
     localStorage.setItem("harpoon-bolometer-save", JSON.stringify({ startedAt: Date.now(), chapter: 1 }));
     resetCollectibles();
+    world.currentLevel = 1;
     resetPlayer();
     resetTutorial();
     switchScreen("game");
