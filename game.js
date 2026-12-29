@@ -68,12 +68,24 @@ const bolometer = {
   sensorReading: "AWAITING SCAN",
   sensorStatus: "STANDBY",
   targets: [
-    { x: 610, y: 310, intensity: 42, radius: 145, phase: 0.3, name: "WEAK THERMAL", strength: "LOW", discovered: false },
-    { x: 1240, y: 255, intensity: 68, radius: 170, phase: 1.7, name: "CORE RESIDUE", strength: "MEDIUM", discovered: false },
-    { x: 2040, y: 300, intensity: 92, radius: 180, phase: 3.1, name: "LIVING HEAT", strength: "HIGH", discovered: false },
-    { x: 920, y: 210, intensity: 55, radius: 155, phase: 2.4, name: "COLD ENGINE", strength: "MEDIUM", discovered: false },
-    { x: 1810, y: 360, intensity: 78, radius: 165, phase: 4.1, name: "ANOMALOUS TRACE", strength: "HIGH", discovered: false },
+    { id: "weak", x: 610, y: 310, intensity: 42, radius: 145, phase: 0.3, name: "WEAK THERMAL", strength: "LOW", discovered: false },
+    { id: "core", x: 1240, y: 255, intensity: 68, radius: 170, phase: 1.7, name: "CORE RESIDUE", strength: "MEDIUM", discovered: false },
+    { id: "living", x: 2040, y: 300, intensity: 92, radius: 180, phase: 3.1, name: "LIVING HEAT", strength: "HIGH", discovered: false },
+    { id: "engine", x: 920, y: 210, intensity: 55, radius: 155, phase: 2.4, name: "COLD ENGINE", strength: "MEDIUM", discovered: false },
+    { id: "trace", x: 1810, y: 360, intensity: 78, radius: 165, phase: 4.1, name: "ANOMALOUS TRACE", strength: "HIGH", discovered: false },
   ],
+};
+
+const puzzles = {
+  sequence: {
+    expected: ["low", "medium", "high"],
+    entered: [],
+    solved: false,
+  },
+  winchNodes: [],
+  powerRestored: false,
+  firstDoorOpen: false,
+  hiddenChamberOpen: false,
 };
 
 const world = {
@@ -81,10 +93,10 @@ const world = {
   height: HEIGHT,
   cameraX: 0,
   anchors: [
-    { x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
-    { x: 1080, y: 270, radius: 68, mechanism: "ELEVATOR LOCK" },
-    { x: 1700, y: 260, radius: 72, mechanism: "ARCHIVE NODE" },
-    { x: 2180, y: 285, radius: 64, mechanism: "CHAMBER SEAL" },
+    { id: "dock", x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
+    { id: "elevator", x: 1080, y: 270, radius: 68, mechanism: "ELEVATOR LOCK" },
+    { id: "archive", x: 1700, y: 260, radius: 72, mechanism: "ARCHIVE NODE" },
+    { id: "seal", x: 2180, y: 285, radius: 64, mechanism: "CHAMBER SEAL" },
   ],
   platforms: [
     { x: 0, y: 440, w: 760, h: 100 },
@@ -510,6 +522,12 @@ function resetPlayer() {
   bolometer.scanConfidence = 0;
   bolometer.sensorReading = "AWAITING SCAN";
   bolometer.sensorStatus = "STANDBY";
+  puzzles.sequence.entered = [];
+  puzzles.sequence.solved = false;
+  puzzles.winchNodes = [];
+  puzzles.powerRestored = false;
+  puzzles.firstDoorOpen = false;
+  puzzles.hiddenChamberOpen = false;
   world.cameraX = 0;
   showMessage("RETURNED TO CHECKPOINT");
 }
@@ -546,6 +564,7 @@ function activateSensor() {
     bolometer.scanConfidence = Math.round((1 - distance / source.radius) * 100);
     bolometer.sensorReading = `${source.name} // ${bolometer.heat}%`;
     bolometer.sensorStatus = "SOURCE CONFIRMED";
+    recordHeatSequence(source.strength);
     showMessage(`HEAT SOURCE IDENTIFIED // ${source.strength}`);
     playTone(source.intensity > 80 ? 260 : source.intensity > 55 ? 185 : 150, 0.7, 0.07, "sine");
   } else {
@@ -815,7 +834,7 @@ function drawHangingCables(time) {
   context.restore();
 }
 
-function drawMechanicalDoor(x, y, time) {
+function drawMechanicalDoor(x, y, time, open = false) {
   context.save();
   context.fillStyle = "#101514";
   context.fillRect(x - 58, y - 130, 116, 130);
@@ -825,13 +844,13 @@ function drawMechanicalDoor(x, y, time) {
   context.fillStyle = "#1d2825";
   context.fillRect(x - 43, y - 115, 86, 115);
 
-  const opening = 10 + Math.sin(time * 0.0012) * 3;
+  const opening = open ? 72 : 10 + Math.sin(time * 0.0012) * 3;
   context.fillStyle = "#090b0b";
   context.fillRect(x - opening - 30, y - 105, 60 + opening * 2, 105);
   context.fillStyle = "rgba(137, 157, 148, 0.13)";
   context.fillRect(x - 10, y - 105, 20, 105);
 
-  context.fillStyle = "#74827d";
+  context.fillStyle = open ? "#a8bfb3" : "#74827d";
   context.beginPath();
   context.arc(x, y - 118, 8, 0, Math.PI * 2);
   context.fill();
@@ -1011,10 +1030,10 @@ function drawWorld(time) {
   context.translate(-world.cameraX, 0);
 
   drawDarkChamber(100, 210, 260, 230, true);
-  drawMechanicalDoor(520, 440, time);
+  drawMechanicalDoor(520, 440, time, puzzles.firstDoorOpen);
   drawDarkChamber(1120, 188, 180, 252, false);
-  drawMechanicalDoor(1460, 440, time);
-  drawDarkChamber(2030, 210, 290, 230, true);
+  drawMechanicalDoor(1460, 440, time, puzzles.hiddenChamberOpen);
+  drawDarkChamber(2030, 210, 290, 230, puzzles.hiddenChamberOpen);
 
   context.fillStyle = "#1a2220";
   context.fillRect(0, 412, world.width, 28);
@@ -1186,6 +1205,56 @@ function detectHeatSource() {
     }
   }
   return best;
+}
+
+function recordHeatSequence(strength) {
+  if (puzzles.sequence.solved) return;
+  const level = strength.toLowerCase();
+  const nextIndex = puzzles.sequence.entered.length;
+  if (level === puzzles.sequence.expected[nextIndex]) {
+    puzzles.sequence.entered.push(level);
+    if (puzzles.sequence.entered.length === puzzles.sequence.expected.length) {
+      puzzles.sequence.solved = true;
+      showMessage("SENSOR SEQUENCE ACCEPTED");
+      playTone(310, 0.9, 0.06, "sine");
+      evaluatePuzzleProgress();
+    } else {
+      showMessage(`SEQUENCE ${puzzles.sequence.entered.length}/3 ACCEPTED`);
+    }
+  } else {
+    puzzles.sequence.entered = [];
+    showMessage("SENSOR SEQUENCE FAILED // RESET");
+    playTone(72, 0.55, 0.06, "sawtooth");
+  }
+}
+
+function evaluatePuzzleProgress() {
+  if (puzzles.winchNodes.length >= 3) {
+    puzzles.powerRestored = true;
+  }
+  puzzles.firstDoorOpen =
+    puzzles.powerRestored && puzzles.sequence.solved;
+  puzzles.hiddenChamberOpen =
+    puzzles.powerRestored &&
+    puzzles.sequence.solved &&
+    puzzles.winchNodes.length >= 4;
+  if (puzzles.firstDoorOpen) {
+    showMessage("MECHANICAL DOOR UNLOCKED");
+  }
+  if (puzzles.hiddenChamberOpen) {
+    showMessage("HIDDEN CHAMBER UNSEALED");
+  }
+}
+
+function engagePuzzleNode(anchor) {
+  if (!bolometer.mechanismActive) return;
+  if (!puzzles.winchNodes.includes(anchor.id)) {
+    puzzles.winchNodes.push(anchor.id);
+  }
+  evaluatePuzzleProgress();
+  if (!puzzles.powerRestored) {
+    showMessage(`WINCH NODE ${puzzles.winchNodes.length}/3 LINKED`);
+  }
 }
 
 function calculateAmbientHeat() {
@@ -1455,6 +1524,50 @@ function drawHeatIndicator() {
   context.restore();
 }
 
+function drawPuzzleHud() {
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.88)";
+  context.fillRect(24, 264, 236, 104);
+  context.strokeStyle = "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(24.5, 264.5, 235, 103);
+  context.fillStyle = "#87958f";
+  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.textAlign = "left";
+  context.fillText("DOCK RESTORATION", 42, 287);
+
+  context.fillStyle = "#26302d";
+  context.fillRect(42, 298, 176, 5);
+  const sequenceProgress =
+    puzzles.sequence.solved ? 1 : puzzles.sequence.entered.length / 3;
+  context.fillStyle = puzzles.sequence.solved ? "#b8cbc1" : "#84958d";
+  context.fillRect(42, 298, 176 * sequenceProgress, 5);
+  context.fillStyle = "#aab7b1";
+  context.font = "700 9px 'Segoe UI', sans-serif";
+  context.fillText(
+    puzzles.sequence.solved
+      ? "SENSORS // COMPLETE"
+      : `SENSORS // ${puzzles.sequence.entered.length}/3`,
+    42,
+    318,
+  );
+
+  context.fillStyle = puzzles.powerRestored ? "#b8cbc1" : "#68766f";
+  context.fillText(
+    puzzles.powerRestored
+      ? "POWER // RESTORED"
+      : `WINCH // ${puzzles.winchNodes.length}/3`,
+    42,
+    338,
+  );
+  context.fillStyle = puzzles.hiddenChamberOpen ? "#d2d4ba" : "#68766f";
+  context.fillText(
+    puzzles.hiddenChamberOpen ? "CHAMBER // UNSEALED" : "CHAMBER // SEALED",
+    42,
+    358,
+  );
+  context.restore();
+}
+
 function drawWorldHud(time) {
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.82)";
@@ -1477,6 +1590,7 @@ function drawWorldHud(time) {
   context.restore();
 
   drawHeatIndicator();
+  drawPuzzleHud();
 
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.88)";
@@ -1652,6 +1766,9 @@ window.addEventListener("keydown", (event) => {
       ) {
         bolometer.mechanismActive = !bolometer.mechanismActive;
         bolometer.winchRotation = bolometer.mechanismActive ? 1 : 0;
+        if (bolometer.mechanismActive) {
+          engagePuzzleNode(bolometer.tetherAnchor);
+        }
         showMessage(
           bolometer.mechanismActive
             ? `${bolometer.tetherAnchor.mechanism} ENGAGED`
