@@ -20,6 +20,12 @@ const state = {
   ambienceGain: null,
   nextDistantSound: 0,
   lastScareZone: "",
+  cinematic: {
+    active: false,
+    kind: "",
+    pages: [],
+    index: 0,
+  },
   settings: {
     volume: 65,
     screenShake: true,
@@ -92,6 +98,10 @@ const bolometer = {
     { id: "storm-heart-l4", x: 10980, y: 230, intensity: 98, radius: 190, phase: 4.5, name: "CHAMBER HEART", strength: "HIGH", discovered: false },
     { id: "wind-ghost", x: 9600, y: 222, intensity: 76, radius: 145, phase: 2.7, name: "WIND GHOST", strength: "HIGH", discovered: false },
     { id: "pressure-false", x: 10420, y: 276, intensity: 68, radius: 150, phase: 5.2, name: "FALSE PRESSURE", strength: "MEDIUM", discovered: false },
+    { id: "heart-echo", x: 12580, y: 258, intensity: 42, radius: 155, phase: 0.8, name: "HEART ECHO", strength: "LOW", discovered: false },
+    { id: "heart-vent", x: 13680, y: 238, intensity: 69, radius: 175, phase: 2.6, name: "WARM VENT", strength: "MEDIUM", discovered: false },
+    { id: "heart-core", x: 15540, y: 250, intensity: 100, radius: 690, phase: 4.8, name: "CENTRAL HEAT SOURCE", strength: "CRITICAL", discovered: false },
+    { id: "heart-phantom", x: 13220, y: 286, intensity: 76, radius: 150, phase: 5.4, name: "HOLLOW PULSE", strength: "HIGH", discovered: false },
   ],
 };
 
@@ -135,6 +145,18 @@ const puzzles = {
     exitOpen: false,
     complete: false,
   },
+  heart: {
+    expectedSensors: ["heart-echo", "heart-vent", "heart-core"],
+    entered: [],
+    solved: false,
+    expectedNodes: ["intake-vane", "flywheel-lock", "resonance-bell", "heart-conduit"],
+    nodes: [],
+    machineryRestored: false,
+    chamberOpen: false,
+    introSeen: false,
+    endingStarted: false,
+    complete: false,
+  },
 };
 
 const tutorial = {
@@ -158,18 +180,21 @@ const tutorialSteps = [
 ];
 
 const world = {
-  width: 12000,
+  width: 16400,
   height: HEIGHT,
   cameraX: 0,
   level2Start: 2600,
   level3Start: 5100,
   level4Start: 8100,
+  level5Start: 12000,
+  heartDoorX: 15000,
   forgottenPassageX: 7120,
   stormExitX: 11400,
   stormGoalX: 11820,
   level2Unlocked: false,
   level3Unlocked: false,
   level4Unlocked: false,
+  level5Unlocked: false,
   currentLevel: 1,
   unknownPresence: {
     nextAt: 0,
@@ -220,6 +245,13 @@ const world = {
     { id: "cache-07", x: 7310, y: 220, baseY: 220, speed: 11, phase: 4.7, energy: 46, hidden: true, discovered: false, collected: false },
     { id: "cache-08", x: 9610, y: 214, baseY: 214, speed: 17, phase: 2.1, energy: 50, hidden: true, discovered: false, collected: false },
     { id: "cache-09", x: 11280, y: 184, baseY: 184, speed: 14, phase: 5.6, energy: 50, hidden: true, discovered: false, collected: false },
+    { id: "token-26", x: 12320, y: 402, baseY: 402, speed: 34, phase: 1.1, energy: 26, hidden: false, discovered: true, collected: false },
+    { id: "token-27", x: 13420, y: 306, baseY: 306, speed: 40, phase: 2.9, energy: 26, hidden: false, discovered: true, collected: false },
+    { id: "token-28", x: 14240, y: 402, baseY: 402, speed: 38, phase: 4.2, energy: 26, hidden: false, discovered: true, collected: false },
+    { id: "token-29", x: 15360, y: 288, baseY: 288, speed: 44, phase: 5.6, energy: 28, hidden: false, discovered: true, collected: false },
+    { id: "token-30", x: 16080, y: 402, baseY: 402, speed: 36, phase: 0.4, energy: 28, hidden: false, discovered: true, collected: false },
+    { id: "cache-10", x: 12880, y: 218, baseY: 218, speed: 12, phase: 2.4, energy: 52, hidden: true, discovered: false, collected: false },
+    { id: "cache-11", x: 14680, y: 198, baseY: 198, speed: 15, phase: 4.8, energy: 52, hidden: true, discovered: false, collected: false },
   ],
   anchors: [
     { id: "dock", x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
@@ -238,6 +270,11 @@ const world = {
     { id: "lightning-rod", level: 4, x: 9270, y: 258, radius: 86, mechanism: "LIGHTNING ROD" },
     { id: "pressure-gate", level: 4, x: 10150, y: 250, radius: 90, mechanism: "PRESSURE GATE" },
     { id: "eye-relay", level: 4, x: 11120, y: 238, radius: 96, mechanism: "EYE RELAY" },
+    { id: "intake-vane", level: 5, x: 12460, y: 270, radius: 86, mechanism: "INTAKE VANE" },
+    { id: "flywheel-lock", level: 5, x: 13320, y: 244, radius: 90, mechanism: "FLYWHEEL LOCK" },
+    { id: "resonance-bell", level: 5, x: 14080, y: 252, radius: 92, mechanism: "RESONANCE BELL" },
+    { id: "heart-conduit", level: 5, x: 14720, y: 236, radius: 96, mechanism: "HEART CONDUIT" },
+    { id: "heart-terminal", level: 5, x: 15620, y: 242, radius: 104, mechanism: "HEART TERMINAL" },
   ],
   platforms: [
     { x: 0, y: 440, w: 760, h: 100 },
@@ -283,6 +320,20 @@ const world = {
     { x: 9870, y: 312, w: 180, h: 18 },
     { x: 10560, y: 300, w: 190, h: 18 },
     { x: 11050, y: 282, w: 180, h: 18 },
+    { x: 12000, y: 440, w: 420, h: 100 },
+    { x: 12420, y: 440, w: 510, h: 100 },
+    { x: 12930, y: 440, w: 490, h: 100 },
+    { x: 13420, y: 440, w: 540, h: 100 },
+    { x: 13960, y: 440, w: 500, h: 100 },
+    { x: 14460, y: 440, w: 570, h: 100 },
+    { x: 15030, y: 440, w: 520, h: 100 },
+    { x: 15550, y: 440, w: 850, h: 100 },
+    { x: 12280, y: 334, w: 190, h: 18 },
+    { x: 13080, y: 318, w: 200, h: 18 },
+    { x: 13720, y: 304, w: 190, h: 18 },
+    { x: 14380, y: 318, w: 200, h: 18 },
+    { x: 15120, y: 292, w: 210, h: 18 },
+    { x: 15720, y: 322, w: 200, h: 18 },
   ],
   movingPlatforms: [
     { id: "west-dolly", x: 5790, y: 380, w: 150, h: 16, baseX: 5790, baseY: 380, axis: "x", range: 180, speed: 0.0007, phase: 0.7, dx: 0, dy: 0 },
@@ -292,6 +343,8 @@ const world = {
     { id: "surge-lift", level: 4, x: 9650, y: 360, w: 140, h: 16, baseX: 9650, baseY: 360, axis: "y", range: 50, speed: 0.0015, phase: 2.5, windSway: 0, dx: 0, dy: 0 },
     { id: "eye-bridge", level: 4, x: 10490, y: 378, w: 140, h: 16, baseX: 10490, baseY: 378, axis: "x", range: 160, speed: 0.0014, phase: 4.2, windSway: 18, dx: 0, dy: 0 },
     { id: "storm-cage", level: 4, x: 11240, y: 366, w: 150, h: 16, baseX: 11240, baseY: 366, axis: "x", range: 110, speed: 0.0017, phase: 1.2, windSway: 22, dx: 0, dy: 0 },
+    { id: "heart-elevator", level: 5, x: 13520, y: 376, w: 150, h: 16, baseX: 13520, baseY: 376, axis: "y", range: 58, speed: 0.0009, phase: 2.1, dx: 0, dy: 0 },
+    { id: "resonance-carriage", level: 5, x: 14550, y: 376, w: 160, h: 16, baseX: 14550, baseY: 376, axis: "x", range: 120, speed: 0.0008, phase: 5.2, dx: 0, dy: 0 },
   ],
   stormHazards: [
     { id: "arc-west", x: 8870, y: 318, w: 48, h: 122, period: 5100, phase: 600, warning: 1650, active: 720, cooldownUntil: 0 },
@@ -339,6 +392,30 @@ function hasSave() {
 function showMessage(text, duration = 2200) {
   state.message = text;
   state.messageUntil = performance.now() + duration;
+}
+
+function beginCinematic(kind, pages) {
+  state.cinematic = { active: true, kind, pages, index: 0 };
+  player.vx = 0;
+  player.vy = 0;
+}
+
+function advanceCinematic() {
+  if (!state.cinematic.active) return;
+  if (state.cinematic.index < state.cinematic.pages.length - 1) {
+    state.cinematic.index += 1;
+    playTone(180 + state.cinematic.index * 24, 0.42, 0.04, "sine");
+    return;
+  }
+
+  const finished = state.cinematic.kind;
+  state.cinematic.active = false;
+  state.cinematic.pages = [];
+  if (finished === "ending") {
+    puzzles.heart.complete = true;
+    showMessage("THE SKY REMEMBERS // THE WHALE'S HEART");
+    playTone(220, 1.8, 0.075, "sine");
+  }
 }
 
 function getScalePoint(event) {
@@ -640,6 +717,8 @@ function updateWind(dt, time) {
   world.wind.intensity =
     world.currentLevel === 4
       ? Math.min(1, 0.72 + regionalIntensity * 0.24 + world.wind.gust * 0.12)
+      : world.currentLevel === 5
+        ? regionalIntensity * 0.28
       : world.currentLevel === 2
         ? Math.min(1, regionalIntensity * 1.35)
         : regionalIntensity * stormExposure;
@@ -762,6 +841,7 @@ function resetCollectibles() {
 }
 
 function updatePlayer(dt, time) {
+  if (state.cinematic.active) return;
   updateWind(dt, time);
   updateMovingPlatforms(time);
   const left = keys.has("KeyA") || keys.has("ArrowLeft");
@@ -799,14 +879,28 @@ function updatePlayer(dt, time) {
   player.x = Math.max(0, Math.min(worldLimit - player.w, player.x));
   const previousLevel = world.currentLevel;
   world.currentLevel =
-    world.level4Unlocked && player.x >= world.level4Start
+    world.level5Unlocked && player.x >= world.level5Start
+      ? 5
+      : world.level4Unlocked && player.x >= world.level4Start
       ? 4
       : world.level3Unlocked && player.x >= world.level3Start
         ? 3
         : world.level2Unlocked && player.x >= world.level2Start
           ? 2
           : 1;
-  if (world.currentLevel !== previousLevel && world.currentLevel === 4) {
+  if (world.currentLevel !== previousLevel && world.currentLevel === 5) {
+    tutorial.active = false;
+    showMessage("LEVEL 5 // THE WHALE'S HEART");
+    if (!puzzles.heart.introSeen) {
+      puzzles.heart.introSeen = true;
+      beginCinematic("arrival", [
+        "THE STORM FALLS AWAY. BENEATH THE DOCKS, A MACHINE BREATHES.",
+        "THE OLD LOGS CALLED THIS PLACE A MOORING. THE WALLS ARE TOO WIDE FOR A SHIP.",
+        "A SINGLE WARM PULSE ANSWERS FROM THE HEART OF THE CHAMBER. FIND ITS PATTERN.",
+      ]);
+      playTone(48, 2.4, 0.06, "sine");
+    }
+  } else if (world.currentLevel !== previousLevel && world.currentLevel === 4) {
     tutorial.active = false;
     world.unknownPresence.nextAt = time + 3200;
     world.unknownPresence.visibleUntil = 0;
@@ -828,6 +922,7 @@ function updatePlayer(dt, time) {
     !puzzles.storm.complete
   ) {
     puzzles.storm.complete = true;
+    world.level5Unlocked = true;
     showMessage("STORM EYE // SIGNAL SILENCED");
     playTone(390, 1.2, 0.06, "sine");
   }
@@ -852,7 +947,9 @@ function updatePlayer(dt, time) {
   }
 
   const cameraWorldLimit =
-    world.currentLevel === 4 && !puzzles.storm.exitOpen
+    world.currentLevel === 5 && !puzzles.heart.chamberOpen
+      ? Math.max(getWorldLimit(), world.heartDoorX + WIDTH * 0.62)
+      : world.currentLevel === 4 && !puzzles.storm.exitOpen
       ? Math.max(getWorldLimit(), world.stormExitX + WIDTH * 0.62)
       : world.currentLevel === 3 && !puzzles.forgotten.passageOpen
         ? Math.max(getWorldLimit(), world.forgottenPassageX + WIDTH * 0.62)
@@ -878,11 +975,15 @@ function getWorldLimit() {
       ? world.level3Start
       : !world.level4Unlocked
         ? world.level4Start
-        : world.width;
+        : !world.level5Unlocked
+          ? world.level5Start
+          : world.width;
   if (world.currentLevel === 3 && !puzzles.forgotten.passageOpen) {
     limit = Math.min(limit, world.forgottenPassageX);
   } else if (world.currentLevel === 4 && !puzzles.storm.exitOpen) {
     limit = Math.min(limit, world.stormExitX);
+  } else if (world.currentLevel === 5 && !puzzles.heart.chamberOpen) {
+    limit = Math.min(limit, world.heartDoorX);
   }
   return limit;
 }
@@ -1000,7 +1101,9 @@ function overlap(a, b) {
 function resetPlayer() {
   const checkpointLevel = world.currentLevel;
   player.x =
-    checkpointLevel === 4
+    checkpointLevel === 5
+      ? world.level5Start + 35
+      : checkpointLevel === 4
       ? world.level4Start + 35
       : checkpointLevel === 3
         ? world.level3Start + 35
@@ -1049,6 +1152,7 @@ function resetPlayer() {
     puzzles.forgotten.passageOpen = false;
     puzzles.forgotten.chamberOpen = false;
     world.level4Unlocked = false;
+    world.level5Unlocked = false;
     puzzles.storm.entered = [];
     puzzles.storm.solved = false;
     puzzles.storm.tethers = [];
@@ -1056,6 +1160,15 @@ function resetPlayer() {
     puzzles.storm.chamberOpen = false;
     puzzles.storm.exitOpen = false;
     puzzles.storm.complete = false;
+    puzzles.heart.entered = [];
+    puzzles.heart.solved = false;
+    puzzles.heart.nodes = [];
+    puzzles.heart.machineryRestored = false;
+    puzzles.heart.chamberOpen = false;
+    puzzles.heart.introSeen = false;
+    puzzles.heart.endingStarted = false;
+    puzzles.heart.complete = false;
+    state.cinematic = { active: false, kind: "", pages: [], index: 0 };
     world.unknownPresence.nextAt = 0;
     world.unknownPresence.visibleUntil = 0;
     world.unknownPresence.afterimageUntil = 0;
@@ -1067,6 +1180,8 @@ function resetPlayer() {
     world.unknownPresence.visibleUntil = 0;
     world.unknownPresence.afterimageUntil = 0;
     world.unknownPresence.nextAt = performance.now() + 3200;
+  } else if (checkpointLevel === 5) {
+    state.cinematic = { active: false, kind: "", pages: [], index: 0 };
   }
   world.cameraX = Math.max(0, player.x - WIDTH * 0.38);
   showMessage("RETURNED TO CHECKPOINT");
@@ -1686,6 +1801,9 @@ function drawIndustrialLights(time) {
         : world.currentLevel === 4 &&
             Math.sin(time * 0.006 + i * 1.9) > 0.76
           ? 0.06
+          : world.currentLevel === 5 &&
+              Math.sin(time * 0.003 + i * 1.5) > 0.84
+            ? 0.12
           : industrialLightLevel(time, i);
     context.fillStyle = `rgba(173, 191, 182, ${0.32 * level})`;
     context.fillRect(x - 18, y - 3, 36, 5);
@@ -1757,11 +1875,15 @@ function drawChamberVisibility(time) {
   context.globalCompositeOperation = "destination-out";
 
   const radius =
-    (world.currentLevel === 4
-      ? 76
-      : world.currentLevel === 3
-        ? 94
-        : 122) * movementPulse;
+    (world.currentLevel === 5
+      ? puzzles.heart.chamberOpen
+        ? 112
+        : 78
+      : world.currentLevel === 4
+        ? 76
+        : world.currentLevel === 3
+          ? 94
+          : 122) * movementPulse;
   const lamp = context.createRadialGradient(screenX, screenY, 12, screenX, screenY, radius);
   lamp.addColorStop(0, "rgba(0, 0, 0, 0.98)");
   lamp.addColorStop(0.55, "rgba(0, 0, 0, 0.72)");
@@ -1832,7 +1954,8 @@ function drawWindParticles(time) {
   context.save();
   context.strokeStyle = `rgba(190, 205, 198, ${0.08 + world.wind.intensity * 0.18})`;
   context.lineWidth = 1;
-  const particleCount = world.currentLevel === 4 ? 50 : 30;
+  const particleCount =
+    world.currentLevel === 4 ? 50 : world.currentLevel === 5 ? 42 : 30;
   for (let i = 0; i < particleCount; i++) {
     const rawX = i * 83 + time * velocity;
     const x = ((rawX % (WIDTH + 120)) + (WIDTH + 120)) % (WIDTH + 120) - 60;
@@ -1992,6 +2115,83 @@ function drawTutorial(time) {
   context.restore();
 }
 
+function drawHeartChamber(time) {
+  context.fillStyle = "rgba(5, 9, 9, 0.68)";
+  context.fillRect(world.level5Start, 122, world.width - world.level5Start, 290);
+
+  context.save();
+  context.lineWidth = 7;
+  context.strokeStyle = "rgba(93, 111, 103, 0.25)";
+  for (let x = 12120; x < world.width; x += 420) {
+    context.beginPath();
+    context.moveTo(x, 128);
+    context.bezierCurveTo(x - 118, 192, x - 86, 328, x + 6, 406);
+    context.bezierCurveTo(x + 92, 332, x + 122, 192, x + 24, 128);
+    context.stroke();
+  }
+  context.lineWidth = 3;
+  context.strokeStyle = "rgba(122, 142, 132, 0.18)";
+  for (let x = 12240; x < world.width; x += 840) {
+    context.beginPath();
+    context.moveTo(x, 136);
+    context.lineTo(x, 392);
+    context.moveTo(x + 20, 172);
+    context.lineTo(x + 270, 172);
+    context.lineTo(x + 320, 228);
+    context.stroke();
+  }
+  context.restore();
+
+  const coreX = 15540;
+  const coreY = 250 + Math.sin(time * 0.0012) * 4;
+  const pulse = 0.5 + Math.sin(time * 0.0021) * 0.5;
+  const open = puzzles.heart.chamberOpen;
+  const glow = context.createRadialGradient(coreX, coreY, 12, coreX, coreY, open ? 380 : 220);
+  glow.addColorStop(0, `rgba(173, 203, 187, ${open ? 0.24 + pulse * 0.08 : 0.08})`);
+  glow.addColorStop(0.45, "rgba(99, 133, 116, 0.07)");
+  glow.addColorStop(1, "rgba(61, 83, 73, 0)");
+  context.fillStyle = glow;
+  context.fillRect(coreX - 390, coreY - 390, 780, 780);
+
+  context.save();
+  context.translate(coreX, coreY);
+  context.rotate(time * 0.00008);
+  context.strokeStyle = open ? "rgba(187, 211, 197, 0.56)" : "rgba(123, 144, 132, 0.28)";
+  context.lineWidth = 4;
+  context.beginPath();
+  context.ellipse(0, 0, 118, 76, 0, 0, Math.PI * 2);
+  context.ellipse(0, 0, 86, 126, 0, 0, Math.PI * 2);
+  context.stroke();
+  for (let spoke = 0; spoke < 8; spoke++) {
+    const angle = spoke * Math.PI / 4;
+    context.beginPath();
+    context.moveTo(Math.cos(angle) * 82, Math.sin(angle) * 82);
+    context.lineTo(Math.cos(angle) * 148, Math.sin(angle) * 148);
+    context.stroke();
+  }
+  context.restore();
+
+  const heart = context.createRadialGradient(coreX, coreY, 4, coreX, coreY, 54);
+  heart.addColorStop(0, `rgba(218, 230, 214, ${open ? 0.82 : 0.38 + pulse * 0.08})`);
+  heart.addColorStop(0.32, "rgba(114, 153, 130, 0.56)");
+  heart.addColorStop(1, "rgba(52, 75, 64, 0)");
+  context.fillStyle = heart;
+  context.beginPath();
+  context.ellipse(coreX, coreY, 54, 68 + pulse * 5, 0, 0, Math.PI * 2);
+  context.fill();
+
+  context.save();
+  context.strokeStyle = `rgba(177, 203, 188, ${0.16 + pulse * 0.12})`;
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(coreX - 340, coreY + 2);
+  context.bezierCurveTo(coreX - 258, coreY - 54, coreX - 192, coreY + 54, coreX - 112, coreY);
+  context.bezierCurveTo(coreX - 38, coreY - 48, coreX + 24, coreY + 44, coreX + 96, coreY);
+  context.bezierCurveTo(coreX + 176, coreY - 52, coreX + 242, coreY + 48, coreX + 336, coreY);
+  context.stroke();
+  context.restore();
+}
+
 function drawWorld(time) {
   const sky = context.createLinearGradient(0, 0, 0, HEIGHT);
   sky.addColorStop(0, "#101718");
@@ -2068,6 +2268,12 @@ function drawWorld(time) {
   drawDarkChamber(10560, 188, 250, 252, puzzles.storm.chamberOpen);
   drawMechanicalDoor(world.stormExitX, 440, time, puzzles.storm.exitOpen);
   drawDarkChamber(11480, 180, 330, 260, puzzles.storm.exitOpen);
+  drawHeartChamber(time);
+  drawMechanicalDoor(world.level5Start, 440, time, world.level5Unlocked);
+  drawDarkChamber(12080, 184, 300, 256, false);
+  drawDarkChamber(13520, 180, 280, 260, false);
+  drawMechanicalDoor(world.heartDoorX, 440, time, puzzles.heart.chamberOpen);
+  drawDarkChamber(15030, 172, 390, 268, puzzles.heart.chamberOpen);
 
   context.save();
   context.textAlign = "center";
@@ -2120,6 +2326,26 @@ function drawWorld(time) {
     world.stormExitX,
     282,
   );
+  context.fillStyle = world.level5Unlocked
+    ? "rgba(191, 210, 201, 0.82)"
+    : "rgba(137, 151, 145, 0.58)";
+  context.fillText(
+    world.level5Unlocked
+      ? "LEVEL 5 // THE WHALE'S HEART"
+      : "SEALED // SILENCE THE STORM EYE",
+    world.level5Start + 220,
+    282,
+  );
+  context.fillStyle = puzzles.heart.chamberOpen
+    ? "rgba(210, 220, 214, 0.88)"
+    : "rgba(137, 151, 145, 0.6)";
+  context.fillText(
+    puzzles.heart.chamberOpen
+      ? "ANCIENT MACHINERY // RESTORED"
+      : "FINAL CHAMBER // FOUR NODES + HEART SIGNAL",
+    world.heartDoorX,
+    282,
+  );
   context.restore();
 
   drawBrokenMachinery(5370, 412, time, 0.4);
@@ -2136,6 +2362,11 @@ function drawWorld(time) {
   drawStoryPlaque(8120, 226, "WATCH LOG // LAST CONTACT", "THE THING MOVES IN THE BLACKOUT");
   drawStoryPlaque(9790, 218, "STORM SHIELD // FAILING", "FOUR SIGNALS. THREE WINCH LINES.");
   drawStoryPlaque(10640, 224, "EYE RELAY // DO NOT LOOK BACK", "IT STANDS WHERE THE LIGHT ENDS");
+  drawStoryPlaque(12120, 230, "DIVE LOG // 01", "THE WALLS ARE TOO WIDE FOR A SHIP");
+  drawStoryPlaque(12980, 224, "FOUNDATION ETCHING", "NOT A MOORING. A LIFELINE.");
+  drawStoryPlaque(13820, 216, "RESONANCE RECORD", "THE WHALES CARRY THE CLOUD SEA.");
+  drawStoryPlaque(14530, 222, "KEEPER'S NOTE", "WE HEARD THE HEART BEFORE WE SAW IT.");
+  drawStoryPlaque(15180, 210, "ARCHIVE PLATE // ZERO", "EVERY DOCK IS PART OF THE SAME SONG.");
 
   context.fillStyle = "#1a2220";
   context.fillRect(0, 412, world.width, 28);
@@ -2164,6 +2395,9 @@ function drawWorld(time) {
   drawSuspendedBridge(3180, 424, 68, time, 5.2);
   drawSuspendedBridge(3650, 424, 82, time, 6.4);
   drawSuspendedBridge(4240, 424, 74, time, 7.7);
+  drawSuspendedBridge(12840, 424, 72, time, 8.2);
+  drawSuspendedBridge(14240, 424, 78, time, 9.1);
+  drawSuspendedBridge(15880, 424, 84, time, 10.3);
   drawWindTokens(time);
   drawTutorialMarker(time);
 
@@ -2188,6 +2422,11 @@ function drawWorld(time) {
     9880,
     10680,
     11450,
+    12100,
+    13000,
+    13900,
+    14800,
+    15700,
   ]) {
     context.beginPath();
     context.moveTo(x - 32, 0);
@@ -2339,6 +2578,10 @@ function detectHeatSource() {
 }
 
 function recordHeatSequence(source) {
+  if (world.currentLevel === 5) {
+    recordHeartSequence(source);
+    return;
+  }
   if (world.currentLevel === 4) {
     recordStormSequence(source);
     return;
@@ -2446,6 +2689,31 @@ function recordStormSequence(source) {
   }
 }
 
+function recordHeartSequence(source) {
+  const heart = puzzles.heart;
+  if (heart.solved) return;
+  const expected = heart.expectedSensors[heart.entered.length];
+  if (source.id !== expected) {
+    heart.entered = [];
+    showMessage("FALSE PULSE // RESTART AT HEART ECHO");
+    playTone(62, 0.8, 0.06, "sawtooth");
+    return;
+  }
+
+  heart.entered.push(source.id);
+  if (heart.entered.length === heart.expectedSensors.length) {
+    heart.solved = true;
+    const milestone = evaluateHeartProgress();
+    showMessage(milestone || "CENTRAL HEAT SOURCE CONFIRMED");
+    playTone(220, 1.4, 0.075, "sine");
+  } else {
+    const next = heart.expectedSensors[heart.entered.length];
+    showMessage(
+      `HEART RETURN ${heart.entered.length}/3 ACCEPTED // NEXT ${next.toUpperCase()}`,
+    );
+  }
+}
+
 function evaluatePuzzleProgress() {
   const hadPower = puzzles.powerRestored;
   const hadFirstDoor = puzzles.firstDoorOpen;
@@ -2517,8 +2785,59 @@ function evaluateStormProgress() {
   return "";
 }
 
+function evaluateHeartProgress() {
+  const heart = puzzles.heart;
+  const wasRestored = heart.machineryRestored;
+  heart.machineryRestored =
+    heart.solved &&
+    heart.expectedNodes.every((id, index) => heart.nodes[index] === id);
+  heart.chamberOpen = heart.machineryRestored;
+  if (!wasRestored && heart.machineryRestored) {
+    return "ANCIENT MACHINERY RESTORED // FINAL CHAMBER OPEN";
+  }
+  return "";
+}
+
 function engagePuzzleNode(anchor) {
   if (!bolometer.mechanismActive) return "";
+  if (anchor.level === 5) {
+    const heart = puzzles.heart;
+    if (anchor.id === "heart-terminal") {
+      if (!heart.chamberOpen) {
+        return "HEART TERMINAL SEALED // RESTORE THE FOUR NODE CIRCUIT";
+      }
+      if (heart.endingStarted) return "THE HEART'S MEMORY IS ALREADY OPEN";
+      heart.endingStarted = true;
+      beginCinematic("ending", [
+        "THE WHALE IS NOT BOUND TO THE DOCK. THE DOCK WAS BUILT AROUND ITS HEART.",
+        "THE ANCIENT WINCHES DO NOT HOLD THE GIANT DOWN. THEY CARRY ITS RHYTHM THROUGH THE CLOUDS.",
+        "EACH DOCK IS A RESONATOR. TOGETHER, THEY KEEP THE CLOUD SEA ALOFT.",
+        "THE LAST KEEPER'S NOTE: WE DID NOT MAKE A PRISON. WE MADE A PROMISE TO KEEP THE SKY.",
+      ]);
+      playTone(54, 2.8, 0.07, "triangle");
+      return "THE HEART'S MEMORY // RECEIVED";
+    }
+    if (heart.machineryRestored) {
+      return "ANCIENT MACHINERY // ALREADY RESTORED";
+    }
+    if (heart.nodes.includes(anchor.id)) {
+      return `${anchor.mechanism} ALREADY LINKED`;
+    }
+
+    const nextNode = heart.expectedNodes[heart.nodes.length];
+    if (anchor.id !== nextNode) {
+      heart.nodes = [];
+      evaluateHeartProgress();
+      return "RESONANCE LOST // RESTART AT THE INTAKE VANE";
+    }
+
+    heart.nodes.push(anchor.id);
+    const milestone = evaluateHeartProgress();
+    if (milestone) return milestone;
+    return `ANCIENT NODE ${heart.nodes.length}/4 LINKED${
+      heart.nodes.length === 4 ? " // CENTRAL SIGNAL REQUIRED" : ""
+    }`;
+  }
   if (anchor.level === 4) {
     const storm = puzzles.storm;
     if (storm.tethers.includes(anchor.id)) {
@@ -2922,6 +3241,60 @@ function drawPuzzleHud() {
   context.fillStyle = "#87958f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
+  if (world.currentLevel === 5) {
+    const heart = puzzles.heart;
+    context.fillText("LEVEL 5 // THE WHALE'S HEART", 42, 284);
+
+    context.fillStyle = "#26302d";
+    context.fillRect(42, 295, 176, 5);
+    context.fillStyle = heart.solved ? "#b8cbc1" : "#84958d";
+    context.fillRect(
+      42,
+      295,
+      176 * (heart.solved ? 1 : heart.entered.length / 3),
+      5,
+    );
+    context.fillStyle = "#aab7b1";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.fillText(
+      heart.solved
+        ? "CENTRAL HEAT // CONFIRMED"
+        : `NEXT PULSE // ${heart.expectedSensors[heart.entered.length].toUpperCase()}`,
+      42,
+      315,
+    );
+    context.fillStyle = "#78867f";
+    context.font = "700 8px 'Segoe UI', sans-serif";
+    context.fillText("SCAN // ECHO > VENT > HEART", 42, 334);
+    context.fillText("NODES // VANE > WHEEL > BELL > CONDUIT", 42, 350);
+    context.fillStyle = heart.machineryRestored ? "#b8cbc1" : "#68766f";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.fillText(
+      heart.machineryRestored
+        ? "ANCIENT MACHINERY // RESTORED"
+        : `MACHINERY // ${heart.nodes.length}/4 NODES + SIGNAL`,
+      42,
+      368,
+    );
+    context.fillStyle = heart.chamberOpen ? "#d2d4ba" : "#68766f";
+    context.fillText(
+      heart.chamberOpen ? "FINAL CHAMBER // OPEN" : "FINAL CHAMBER // SEALED",
+      42,
+      386,
+    );
+    context.fillStyle = heart.complete ? "#bdc9c3" : "#68766f";
+    context.fillText(
+      heart.complete ? "THE SKY // REMEMBERS" : "HEART TERMINAL // AWAITING",
+      42,
+      404,
+    );
+    context.fillStyle = "#56615c";
+    context.font = "500 7px 'Segoe UI', sans-serif";
+    context.fillText("LMB SCAN  //  RMB TETHER  //  E ENGAGE", 42, 414);
+    context.restore();
+    return;
+  }
+
   if (world.currentLevel === 4) {
     const storm = puzzles.storm;
     context.fillText("LEVEL 4 // STORM CHAMBER", 42, 284);
@@ -3226,6 +3599,64 @@ function drawMessage() {
   context.restore();
 }
 
+function drawCinematic(time) {
+  const cinematic = state.cinematic;
+  if (!cinematic.active) return;
+
+  context.save();
+  context.fillStyle = "rgba(2, 5, 5, 0.82)";
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+  context.fillStyle = "rgba(0, 0, 0, 0.88)";
+  context.fillRect(0, 0, WIDTH, 70);
+  context.fillRect(0, HEIGHT - 70, WIDTH, 70);
+
+  const glow = context.createRadialGradient(480, 270, 12, 480, 270, 350);
+  glow.addColorStop(0, `rgba(122, 158, 137, ${0.07 + Math.sin(time * 0.001) * 0.02})`);
+  glow.addColorStop(1, "rgba(25, 38, 32, 0)");
+  context.fillStyle = glow;
+  context.fillRect(80, 80, 800, 380);
+
+  context.textAlign = "center";
+  context.fillStyle = "#7e9387";
+  context.font = "700 10px 'Segoe UI', sans-serif";
+  context.fillText(
+    cinematic.kind === "ending" ? "ABYSSAL ARCHIVE // FINAL MEMORY" : "DIVE LOG // THE WHALE'S HEART",
+    WIDTH / 2,
+    156,
+  );
+
+  const words = cinematic.pages[cinematic.index].split(" ");
+  const lines = [];
+  let line = "";
+  context.font = "500 17px Georgia, serif";
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && context.measureText(candidate).width > 730) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+  if (line) lines.push(line);
+  context.fillStyle = "#d0dad4";
+  context.font = "500 17px Georgia, serif";
+  lines.forEach((text, index) => {
+    context.fillText(text, WIDTH / 2, 245 + index * 28);
+  });
+
+  context.fillStyle = "#697a70";
+  context.font = "700 9px 'Segoe UI', sans-serif";
+  context.fillText(
+    `${cinematic.index + 1} / ${cinematic.pages.length}`,
+    WIDTH / 2,
+    363,
+  );
+  context.fillStyle = "#9baaa1";
+  context.fillText("PRESS E / SPACE / CLICK TO CONTINUE", WIDTH / 2, 410);
+  context.restore();
+}
+
 function activateMainItem(index) {
   startAmbience();
   const action = mainItems[index].action;
@@ -3247,6 +3678,7 @@ function activateMainItem(index) {
 }
 
 function goBack() {
+  state.cinematic.active = false;
   switchScreen("main");
   saveSettings();
 }
@@ -3273,8 +3705,11 @@ function draw(time) {
   if (state.screen === "settings") drawSettings();
   if (state.screen === "controls") drawControls();
   if (state.screen === "credits") drawCredits();
-  if (state.screen === "game") drawWorld(time);
-  drawMessage();
+  if (state.screen === "game") {
+    drawWorld(time);
+    drawCinematic(time);
+  }
+  if (!state.cinematic.active) drawMessage();
   context.restore();
 
   if (state.fade > 0) {
@@ -3315,6 +3750,10 @@ canvas.addEventListener("mouseleave", () => {
 canvas.addEventListener("click", (event) => {
   const point = getScalePoint(event);
   if (state.screen === "game") {
+    if (state.cinematic.active) {
+      advanceCinematic();
+      return;
+    }
     activateSensor();
     return;
   }
@@ -3351,7 +3790,7 @@ canvas.addEventListener("contextmenu", (event) => {
 });
 
 canvas.addEventListener("mousedown", (event) => {
-  if (state.screen === "game" && event.button === 2) {
+  if (state.screen === "game" && !state.cinematic.active && event.button === 2) {
     event.preventDefault();
     startAmbience();
     shootTether();
@@ -3361,10 +3800,21 @@ canvas.addEventListener("mousedown", (event) => {
 window.addEventListener("keydown", (event) => {
   keys.add(event.code);
   if (event.code === "Escape") {
-    if (state.screen !== "main") goBack();
+    if (state.screen === "game" && state.cinematic.active) advanceCinematic();
+    else if (state.screen !== "main") goBack();
     return;
   }
   if (state.screen === "game") {
+    if (state.cinematic.active) {
+      if (
+        !event.repeat &&
+        ["KeyE", "Space", "Enter", "ArrowRight"].includes(event.code)
+      ) {
+        if (event.code === "Space") event.preventDefault();
+        advanceCinematic();
+      }
+      return;
+    }
     if (event.code === "Space") {
       event.preventDefault();
       jump();
