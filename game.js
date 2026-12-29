@@ -58,6 +58,9 @@ const world = {
     { x: 410, y: 348, w: 180, h: 18 },
     { x: 980, y: 330, w: 210, h: 18 },
     { x: 1528, y: 350, w: 220, h: 18 },
+    { x: 760, y: 424, w: 60, h: 16 },
+    { x: 1340, y: 424, w: 70, h: 16 },
+    { x: 1830, y: 424, w: 70, h: 16 },
   ],
 };
 
@@ -484,53 +487,257 @@ function resetDevice() {
   showMessage("DEVICE RESET");
 }
 
-function drawWorld(time) {
-  context.fillStyle = "#091012";
-  context.fillRect(0, 0, WIDTH, HEIGHT);
-
-  const glow = context.createRadialGradient(640, 180, 20, 640, 180, 500);
-  glow.addColorStop(0, "rgba(97, 116, 108, 0.16)");
-  glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-  context.fillStyle = glow;
-  context.fillRect(0, 0, WIDTH, HEIGHT);
-
+function drawEnvironmentWhales(time) {
   context.save();
-  context.translate(-world.cameraX * 0.2, 0);
-  context.globalAlpha = 0.11;
-  context.strokeStyle = "#718078";
-  for (let i = 0; i < 9; i++) {
+  context.translate(-world.cameraX * 0.08, 0);
+  for (let i = 0; i < 3; i++) {
+    const loop = 1500;
+    const x = ((time * (0.004 + i * 0.001) + i * 620) % loop) - 240;
+    const y = 72 + i * 58 + Math.sin(time * 0.00022 + i) * 18;
+    context.save();
+    context.translate(x, y);
+    context.scale(0.7 + i * 0.16, 0.7 + i * 0.16);
+    context.globalAlpha = 0.035 + i * 0.018;
+    context.fillStyle = "#c1ccc7";
     context.beginPath();
-    context.moveTo(i * 350 - 80, 0);
-    context.lineTo(i * 350 - 20, 440);
+    context.moveTo(-110, 0);
+    context.bezierCurveTo(-70, -30, 40, -34, 92, -7);
+    context.quadraticCurveTo(120, 5, 96, 20);
+    context.bezierCurveTo(30, 38, -66, 26, -110, 0);
+    context.fill();
+    context.beginPath();
+    context.moveTo(-88, 3);
+    context.lineTo(-145, -25);
+    context.lineTo(-132, 18);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+  context.restore();
+}
+
+function drawMovingClouds(time) {
+  context.save();
+  context.translate(-world.cameraX * 0.14, 0);
+  for (let i = 0; i < 9; i++) {
+    const baseX = i * 410 - ((time * (0.006 + i % 3 * 0.002)) % 410);
+    const y = 48 + (i * 67) % 210;
+    context.globalAlpha = 0.035 + (i % 4) * 0.012;
+    context.fillStyle = "#abb8b2";
+    context.beginPath();
+    context.ellipse(baseX, y + Math.sin(time * 0.00018 + i) * 8, 150, 18, 0, 0, Math.PI * 2);
+    context.ellipse(baseX + 85, y - 12, 90, 24, 0, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.restore();
+}
+
+function drawSuspendedBridge(x, y, w, time, phase) {
+  context.save();
+  context.strokeStyle = "#424e49";
+  context.lineWidth = 5;
+  context.beginPath();
+  context.moveTo(x, y - 78);
+  context.quadraticCurveTo(x + w * 0.5, y - 56 + Math.sin(time * 0.001 + phase) * 2, x + w, y - 78);
+  context.stroke();
+
+  context.lineWidth = 2;
+  context.strokeStyle = "rgba(109, 124, 117, 0.55)";
+  for (let px = x + 12; px < x + w; px += 24) {
+    context.beginPath();
+    context.moveTo(px, y - 62);
+    context.lineTo(px, y - 12);
+    context.stroke();
+  }
+
+  context.fillStyle = "#252e2c";
+  context.fillRect(x, y, w, 16);
+  context.fillStyle = "#52615b";
+  context.fillRect(x, y, w, 3);
+  context.fillStyle = "#121716";
+  for (let px = x + 8; px < x + w - 8; px += 18) {
+    context.fillRect(px, y + 5, 10, 8);
+  }
+  context.restore();
+}
+
+function drawHangingCables(time) {
+  context.save();
+  context.strokeStyle = "rgba(55, 66, 62, 0.9)";
+  context.lineWidth = 3;
+  for (let i = 0; i < 6; i++) {
+    const x = 170 + i * 390 - world.cameraX * 0.22;
+    context.beginPath();
+    context.moveTo(x, -10);
+    context.bezierCurveTo(
+      x - 28,
+      90,
+      x + 38,
+      230 + i * 12,
+      x + 8 + Math.sin(time * 0.0005 + i) * 4,
+      330,
+    );
     context.stroke();
   }
   context.restore();
+}
+
+function drawMechanicalDoor(x, y, time) {
+  context.save();
+  context.fillStyle = "#101514";
+  context.fillRect(x - 58, y - 130, 116, 130);
+  context.strokeStyle = "#48544f";
+  context.lineWidth = 4;
+  context.strokeRect(x - 58, y - 130, 116, 130);
+  context.fillStyle = "#1d2825";
+  context.fillRect(x - 43, y - 115, 86, 115);
+
+  const opening = 10 + Math.sin(time * 0.0012) * 3;
+  context.fillStyle = "#090b0b";
+  context.fillRect(x - opening - 30, y - 105, 60 + opening * 2, 105);
+  context.fillStyle = "rgba(137, 157, 148, 0.13)";
+  context.fillRect(x - 10, y - 105, 20, 105);
+
+  context.fillStyle = "#74827d";
+  context.beginPath();
+  context.arc(x, y - 118, 8, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#19201e";
+  context.beginPath();
+  context.arc(x, y - 118, 4, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#6f7d77";
+  for (let yy = y - 100; yy < y - 10; yy += 22) {
+    context.fillRect(x - 38, yy, 76, 2);
+  }
+  context.restore();
+}
+
+function drawDarkChamber(x, y, w, h, active = false) {
+  context.save();
+  context.fillStyle = "#050707";
+  context.fillRect(x, y, w, h);
+  context.strokeStyle = "rgba(116, 132, 125, 0.2)";
+  context.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  context.fillStyle = "rgba(86, 100, 94, 0.12)";
+  for (let lx = x + 24; lx < x + w - 10; lx += 42) {
+    context.fillRect(lx, y + 18, 18, 2);
+  }
+  if (active) {
+    const lamp = context.createRadialGradient(x + w * 0.5, y + 34, 4, x + w * 0.5, y + 34, 88);
+    lamp.addColorStop(0, "rgba(148, 176, 163, 0.16)");
+    lamp.addColorStop(1, "rgba(148, 176, 163, 0)");
+    context.fillStyle = lamp;
+    context.fillRect(x, y, w, h);
+  }
+  context.restore();
+}
+
+function drawSteam(time) {
+  context.save();
+  context.fillStyle = "rgba(178, 191, 185, 0.09)";
+  for (let i = 0; i < 5; i++) {
+    const px = 330 + i * 470 - world.cameraX * 0.15;
+    const py = 352 - ((time * 0.018 + i * 24) % 75);
+    context.beginPath();
+    context.ellipse(px + Math.sin(time * 0.001 + i) * 12, py, 16 + i % 3 * 4, 7, 0, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.restore();
+}
+
+function drawWorld(time) {
+  const sky = context.createLinearGradient(0, 0, 0, HEIGHT);
+  sky.addColorStop(0, "#101718");
+  sky.addColorStop(0.58, "#090d0e");
+  sky.addColorStop(1, "#050707");
+  context.fillStyle = sky;
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  drawEnvironmentWhales(time);
+  drawMovingClouds(time);
+
+  context.save();
+  context.translate(-world.cameraX * 0.28, 0);
+  context.globalAlpha = 0.16;
+  context.fillStyle = "#1b2522";
+  for (let i = 0; i < 8; i++) {
+    const x = i * 420 - 180;
+    context.fillRect(x, 205 + (i % 3) * 38, 230, 235);
+    context.fillRect(x + 45, 168 + (i % 3) * 38, 110, 272);
+    context.fillStyle = "rgba(130, 145, 137, 0.12)";
+    for (let wy = 220; wy < 390; wy += 28) {
+      context.fillRect(x + 24, wy, 34, 5);
+      context.fillRect(x + 145, wy, 34, 5);
+    }
+    context.fillStyle = "#1b2522";
+  }
+  context.restore();
+
+  drawHangingCables(time);
 
   context.save();
   context.translate(-world.cameraX, 0);
 
-  context.fillStyle = "rgba(26, 35, 33, 0.7)";
-  context.fillRect(100, 210, 260, 230);
-  context.fillStyle = "#0b1010";
-  context.fillRect(126, 260, 208, 180);
-  context.strokeStyle = "rgba(149, 165, 157, 0.13)";
-  context.strokeRect(126.5, 260.5, 207, 179);
+  drawDarkChamber(100, 210, 260, 230, true);
+  drawMechanicalDoor(520, 440, time);
+  drawDarkChamber(1120, 188, 180, 252, false);
+  drawMechanicalDoor(1460, 440, time);
+  drawDarkChamber(2030, 210, 290, 230, true);
+
+  context.fillStyle = "#1a2220";
+  context.fillRect(0, 412, world.width, 28);
+  context.fillStyle = "#35413d";
+  context.fillRect(0, 412, world.width, 4);
 
   for (const platform of world.platforms) {
-    context.fillStyle = "#171e1d";
+    if (platform.y === 424) continue;
+    context.fillStyle = platform.h > 30 ? "#171e1d" : "#252e2c";
     context.fillRect(platform.x, platform.y, platform.w, platform.h);
-    context.fillStyle = "#2d3835";
-    context.fillRect(platform.x, platform.y, platform.w, 4);
+    context.fillStyle = "#52615b";
+    context.fillRect(platform.x, platform.y, platform.w, 3);
     context.fillStyle = "rgba(95, 110, 104, 0.18)";
     for (let x = platform.x + 18; x < platform.x + platform.w; x += 42) {
       context.fillRect(x, platform.y + 9, 16, 2);
     }
   }
 
+  drawSuspendedBridge(760, 424, 60, time, 0);
+  drawSuspendedBridge(1340, 424, 70, time, 1.4);
+  drawSuspendedBridge(1830, 424, 70, time, 2.8);
+
+  context.strokeStyle = "rgba(106, 122, 115, 0.42)";
+  context.lineWidth = 2;
+  for (const x of [310, 880, 1588, 2200]) {
+    context.beginPath();
+    context.moveTo(x - 32, 0);
+    context.lineTo(x - 32, 220);
+    context.moveTo(x + 32, 0);
+    context.lineTo(x + 32, 220);
+    context.stroke();
+  }
+
+  drawSteam(time);
   drawCharacter(time);
   drawInteractor(time);
   drawSensor(time);
   context.restore();
+
+  context.save();
+  const fog = context.createLinearGradient(0, 330, 0, 520);
+  fog.addColorStop(0, "rgba(139, 153, 146, 0)");
+  fog.addColorStop(0.55, "rgba(139, 153, 146, 0.055)");
+  fog.addColorStop(1, "rgba(139, 153, 146, 0)");
+  context.fillStyle = fog;
+  context.fillRect(0, 300, WIDTH, 220);
+  context.restore();
+
+  const light = context.createRadialGradient(520 - world.cameraX * 0.18, 250, 20, 520 - world.cameraX * 0.18, 250, 260);
+  light.addColorStop(0, "rgba(170, 191, 180, 0.12)");
+  light.addColorStop(1, "rgba(170, 191, 180, 0)");
+  context.fillStyle = light;
+  context.fillRect(0, 0, WIDTH, HEIGHT);
 
   drawWorldHud(time);
 }
