@@ -18,7 +18,14 @@ const state = {
   audioContext: null,
   ambienceStarted: false,
   ambienceGain: null,
+  ambienceNodes: null,
+  ambienceLevel: -1,
+  ambienceWindBase: 0,
+  ambienceWindCutoff: 300,
+  noiseBuffer: null,
   nextDistantSound: 0,
+  nextWindAudioUpdate: 0,
+  nextFootstepAt: 0,
   lastScareZone: "",
   cinematic: {
     active: false,
@@ -196,6 +203,7 @@ const world = {
   level4Unlocked: false,
   level5Unlocked: false,
   currentLevel: 1,
+  levelIntroSeen: { 2: false, 3: false, 4: false },
   unknownPresence: {
     nextAt: 0,
     visibleUntil: 0,
@@ -455,6 +463,7 @@ function switchScreen(screen) {
   state.fade = 1;
   state.selected = 0;
   state.hovered = -1;
+  updateAmbienceForLevel(screen === "game" ? world.currentLevel : 0);
 }
 
 function drawCloud(time, x, y, scale, alpha) {
@@ -741,6 +750,7 @@ function updateWind(dt, time) {
   ) {
     world.wind.intensity = Math.max(world.wind.intensity, 0.68);
   }
+  updateWindAudio(time);
 
   for (const token of world.energyTokens) {
     if (token.collected) continue;
@@ -909,6 +919,7 @@ function updatePlayer(dt, time) {
           : 1;
   if (world.currentLevel !== previousLevel && world.currentLevel === 5) {
     tutorial.active = false;
+    updateAmbienceForLevel(5);
     world.shadowThreat.state = "hidden";
     world.shadowThreat.nextAt = time + 8800;
     world.shadowThreat.stateUntil = 0;
@@ -927,17 +938,38 @@ function updatePlayer(dt, time) {
     }
   } else if (world.currentLevel !== previousLevel && world.currentLevel === 4) {
     tutorial.active = false;
+    updateAmbienceForLevel(4);
     world.unknownPresence.nextAt = time + 3200;
     world.unknownPresence.visibleUntil = 0;
     world.unknownPresence.afterimageUntil = 0;
     world.unknownPresence.glances = 0;
     showMessage("LEVEL 4 // STORM CHAMBER");
+    if (!world.levelIntroSeen[4]) {
+      world.levelIntroSeen[4] = true;
+      beginCinematic("chapter", [
+        "LEVEL 4 // STORM CHAMBER. LIGHTNING CRAWLS THROUGH THE OLD TETHER NETWORK. SOMETHING MOVES WHEN THE LIGHTS FAIL.",
+      ]);
+    }
   } else if (world.currentLevel !== previousLevel && world.currentLevel === 3) {
     tutorial.active = false;
+    updateAmbienceForLevel(3);
     showMessage("LEVEL 3 // THE FORGOTTEN DOCK");
+    if (!world.levelIntroSeen[3]) {
+      world.levelIntroSeen[3] = true;
+      beginCinematic("chapter", [
+        "LEVEL 3 // THE FORGOTTEN DOCK. THE THIRD BELL RINGS FROM SOMEWHERE BELOW THE DECK.",
+      ]);
+    }
   } else if (world.currentLevel !== previousLevel && world.currentLevel === 2) {
     tutorial.active = false;
+    updateAmbienceForLevel(2);
     showMessage("LEVEL 2 // MULTI-NODE DOCK");
+    if (!world.levelIntroSeen[2]) {
+      world.levelIntroSeen[2] = true;
+      beginCinematic("chapter", [
+        "LEVEL 2 // MULTI-NODE DOCK. THE STORM SIGNAL IS NOT WEATHER; IT IS A LOCK.",
+      ]);
+    }
   }
   updateUnknownPresence(time);
   updateHeartSurge(dt, time);
@@ -969,6 +1001,10 @@ function updatePlayer(dt, time) {
 
   if (player.grounded && Math.abs(player.vx) > 12) {
     player.step += dt * (running ? 13 : 8);
+    if (time >= state.nextFootstepAt) {
+      playFootstep(running);
+      state.nextFootstepAt = time + (running ? 265 : 390);
+    }
   } else {
     player.step *= 0.96;
   }
@@ -1279,6 +1315,7 @@ function overlap(a, b) {
 
 function resetPlayer() {
   const checkpointLevel = world.currentLevel;
+  state.nextFootstepAt = 0;
   player.x =
     checkpointLevel === 5
       ? world.level5Start + 35
@@ -1332,6 +1369,7 @@ function resetPlayer() {
     puzzles.forgotten.chamberOpen = false;
     world.level4Unlocked = false;
     world.level5Unlocked = false;
+    world.levelIntroSeen = { 2: false, 3: false, 4: false };
     puzzles.storm.entered = [];
     puzzles.storm.solved = false;
     puzzles.storm.tethers = [];
@@ -1396,6 +1434,7 @@ function activateSensor() {
     return;
   }
   startAmbience();
+  playNoiseBurst(0.22, 0.05, 1450);
   bolometer.energy -= 18;
   bolometer.pulse = 1;
   player.sensorReady = bolometer.energy >= 18;
@@ -1459,7 +1498,7 @@ function resetDevice() {
   player.sensor = 100;
   player.sensorReady = true;
   showMessage("DEVICE RESET");
-  playTone(160, 0.3, 0.025, "square");
+  playWinchSound("reset");
 }
 
 function shootTether() {
@@ -1500,7 +1539,7 @@ function shootTether() {
   bolometer.tetherState = "connecting";
   bolometer.tetherProgress = 0;
   showMessage("TETHER EXTENDING");
-  playTone(132, 0.38, 0.04, "triangle");
+  playWinchSound("deploy");
 }
 
 function disconnectTether() {
@@ -1511,11 +1550,17 @@ function disconnectTether() {
   bolometer.mechanismActive = false;
   bolometer.cableLength = 0;
   showMessage("TETHER DISCONNECTED");
-  playTone(92, 0.22, 0.025, "sawtooth");
+  playWinchSound("release");
 }
 
 function startAmbience() {
-  if (state.ambienceStarted) return;
+  if (state.ambienceStarted) {
+    if (state.audioContext.state === "suspended") {
+      state.audioContext.resume().catch(() => {});
+    }
+    updateAmbienceForLevel(world.currentLevel);
+    return;
+  }
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   if (!AudioContext) return;
 
@@ -1547,10 +1592,48 @@ function startAmbience() {
   rotorGain.connect(master);
   rotor.start();
 
+  const noiseBuffer = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+  const noiseSamples = noiseBuffer.getChannelData(0);
+  for (let index = 0; index < noiseSamples.length; index++) {
+    noiseSamples[index] = Math.random() * 2 - 1;
+  }
+
+  const windSource = audio.createBufferSource();
+  const windFilter = audio.createBiquadFilter();
+  const windGain = audio.createGain();
+  windSource.buffer = noiseBuffer;
+  windSource.loop = true;
+  windFilter.type = "lowpass";
+  windFilter.frequency.value = 280;
+  windGain.gain.value = 0.0001;
+  windSource.connect(windFilter);
+  windFilter.connect(windGain);
+  windGain.connect(master);
+  windSource.start();
+
+  const levelDrone = audio.createOscillator();
+  const levelDroneGain = audio.createGain();
+  levelDrone.type = "sine";
+  levelDrone.frequency.value = 72;
+  levelDroneGain.gain.value = 0.0001;
+  levelDrone.connect(levelDroneGain);
+  levelDroneGain.connect(master);
+  levelDrone.start();
+
   state.audioContext = audio;
   state.ambienceGain = master;
+  state.noiseBuffer = noiseBuffer;
+  state.ambienceNodes = {
+    rotorGain,
+    windGain,
+    windFilter,
+    levelDrone,
+    levelDroneGain,
+  };
   state.ambienceStarted = true;
   state.nextDistantSound = performance.now() + 8000;
+  updateAmbienceForLevel(world.currentLevel);
+  updateWindAudio(performance.now(), true);
 }
 
 function playTone(frequency, duration, volume = 0.08, type = "sine", delay = 0) {
@@ -1578,10 +1661,115 @@ function playTone(frequency, duration, volume = 0.08, type = "sine", delay = 0) 
   oscillator.stop(start + duration + 0.05);
 }
 
+function playNoiseBurst(duration, volume, frequency, filterType = "bandpass") {
+  if (!state.audioContext || !state.noiseBuffer) return;
+  const audio = state.audioContext;
+  const start = audio.currentTime;
+  const source = audio.createBufferSource();
+  const filter = audio.createBiquadFilter();
+  const gain = audio.createGain();
+  source.buffer = state.noiseBuffer;
+  filter.type = filterType;
+  filter.frequency.value = frequency;
+  filter.Q.value = 0.75;
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(state.ambienceGain);
+  source.start(start, Math.random() * Math.max(0, state.noiseBuffer.duration - duration));
+  source.stop(start + duration + 0.02);
+}
+
+function updateAmbienceForLevel(level) {
+  const nodes = state.ambienceNodes;
+  if (!nodes || state.ambienceLevel === level) return;
+  const profiles = {
+    0: { drone: 82, droneGain: 0.045, rotor: 0.025, wind: 0.012, cutoff: 260 },
+    1: { drone: 74, droneGain: 0.07, rotor: 0.065, wind: 0.025, cutoff: 360 },
+    2: { drone: 64, droneGain: 0.075, rotor: 0.06, wind: 0.075, cutoff: 560 },
+    3: { drone: 49, droneGain: 0.055, rotor: 0.022, wind: 0.055, cutoff: 270 },
+    4: { drone: 39, droneGain: 0.085, rotor: 0.08, wind: 0.18, cutoff: 920 },
+    5: { drone: 31, droneGain: 0.11, rotor: 0.12, wind: 0.065, cutoff: 390 },
+  };
+  const profile = profiles[level] || profiles[0];
+  const now = state.audioContext.currentTime;
+  nodes.levelDrone.frequency.setTargetAtTime(profile.drone, now, 1.2);
+  nodes.levelDroneGain.gain.setTargetAtTime(profile.droneGain, now, 1.4);
+  nodes.rotorGain.gain.setTargetAtTime(profile.rotor, now, 1.5);
+  state.ambienceWindBase = profile.wind;
+  state.ambienceWindCutoff = profile.cutoff;
+  state.ambienceLevel = level;
+  updateWindAudio(performance.now(), true);
+}
+
+function updateWindAudio(time, force = false) {
+  const nodes = state.ambienceNodes;
+  if (!nodes || (!force && time < state.nextWindAudioUpdate)) return;
+  state.nextWindAudioUpdate = time + 180;
+  const now = state.audioContext.currentTime;
+  nodes.windGain.gain.setTargetAtTime(
+    state.ambienceWindBase + world.wind.intensity * 0.14,
+    now,
+    0.28,
+  );
+  nodes.windFilter.frequency.setTargetAtTime(
+    state.ambienceWindCutoff + world.wind.intensity * 760,
+    now,
+    0.36,
+  );
+}
+
+function playFootstep(running) {
+  const variation = Math.sin(player.step) * 5;
+  playTone(running ? 58 + variation : 52 + variation, 0.085, running ? 0.055 : 0.035, "triangle");
+  playNoiseBurst(0.07, running ? 0.027 : 0.018, running ? 340 : 250, "lowpass");
+}
+
+function playWinchSound(action) {
+  if (action === "deploy") {
+    playNoiseBurst(0.32, 0.05, 510, "lowpass");
+    playTone(136, 0.38, 0.045, "triangle");
+  } else if (action === "lock") {
+    playNoiseBurst(0.16, 0.05, 820);
+    playTone(78, 0.32, 0.045, "square");
+    playTone(164, 0.22, 0.028, "triangle", 0.08);
+  } else if (action === "release") {
+    playNoiseBurst(0.22, 0.035, 380, "lowpass");
+    playTone(92, 0.24, 0.03, "sawtooth");
+  } else {
+    playNoiseBurst(0.2, 0.035, 620);
+    playTone(action === "engage" ? 196 : 112, 0.42, 0.035, "square");
+  }
+}
+
+function playDoorMechanismSound() {
+  playNoiseBurst(0.58, 0.045, 240, "lowpass");
+  playTone(54, 0.8, 0.06, "sawtooth");
+  playTone(108, 0.62, 0.04, "triangle", 0.18);
+  playTone(182, 0.42, 0.028, "square", 0.42);
+}
+
+function announceDoorMechanism(message) {
+  playDoorMechanismSound();
+  return message;
+}
+
 function playDistantSound(time) {
   if (!state.ambienceStarted || time < state.nextDistantSound) return;
   const roll = Math.random();
-  if (roll < 0.45) {
+  if (world.currentLevel === 4) {
+    playNoiseBurst(1.8, 0.035, 380, "lowpass");
+    playTone(48 + Math.random() * 12, 2.5, 0.035, "triangle", 0.12);
+  } else if (world.currentLevel === 5) {
+    playTone(31, 3.2, 0.045, "sine");
+    playTone(62, 1.1, 0.026, "triangle", 0.48);
+    playNoiseBurst(0.9, 0.025, 220, "lowpass");
+  } else if (world.currentLevel === 3) {
+    playTone(63, 1.6, 0.025, "sawtooth");
+    playNoiseBurst(0.4, 0.018, 880);
+  } else if (roll < 0.45) {
     playTone(74, 2.8, 0.045, "triangle");
   } else if (roll < 0.75) {
     playTone(118, 1.1, 0.025, "sawtooth");
@@ -3002,9 +3190,9 @@ function evaluatePuzzleProgress() {
     puzzles.sequence.solved &&
     puzzles.winchNodes.length >= 4;
   world.level2Unlocked = puzzles.hiddenChamberOpen;
-  if (!hadHiddenChamber && puzzles.hiddenChamberOpen) return "HIDDEN CHAMBER UNSEALED";
-  if (!hadFirstDoor && puzzles.firstDoorOpen) return "MECHANICAL DOOR UNLOCKED";
-  if (!hadPower && puzzles.powerRestored) return "DOCK POWER RESTORED";
+  if (!hadHiddenChamber && puzzles.hiddenChamberOpen) return announceDoorMechanism("HIDDEN CHAMBER UNSEALED");
+  if (!hadFirstDoor && puzzles.firstDoorOpen) return announceDoorMechanism("MECHANICAL DOOR UNLOCKED");
+  if (!hadPower && puzzles.powerRestored) return announceDoorMechanism("DOCK POWER RESTORED");
   return "";
 }
 
@@ -3020,9 +3208,9 @@ function evaluateAdvancedProgress() {
     advanced.solved &&
     advanced.nodes.length >= 4;
   world.level3Unlocked = advanced.chamberOpen;
-  if (!hadChamber && advanced.chamberOpen) return "LEVEL 2 CHAMBER OPEN";
-  if (!hadBulkhead && advanced.bulkheadOpen) return "RELAY BULKHEAD OPEN";
-  if (!hadPower && advanced.powerRestored) return "LEVEL 2 POWER RESTORED";
+  if (!hadChamber && advanced.chamberOpen) return announceDoorMechanism("LEVEL 2 CHAMBER OPEN");
+  if (!hadBulkhead && advanced.bulkheadOpen) return announceDoorMechanism("RELAY BULKHEAD OPEN");
+  if (!hadPower && advanced.powerRestored) return announceDoorMechanism("LEVEL 2 POWER RESTORED");
   return "";
 }
 
@@ -3038,9 +3226,9 @@ function evaluateForgottenProgress() {
   forgotten.chamberOpen =
     forgotten.passageOpen && forgotten.nodes.includes("buried-relay");
   world.level4Unlocked = forgotten.chamberOpen;
-  if (!hadChamber && forgotten.chamberOpen) return "LAST WATCH ROOM OPEN";
-  if (!hadPassage && forgotten.passageOpen) return "HIDDEN PASSAGE REVEALED";
-  if (!hadPower && forgotten.powerRestored) return "FORGOTTEN MACHINERY POWERED";
+  if (!hadChamber && forgotten.chamberOpen) return announceDoorMechanism("LAST WATCH ROOM OPEN");
+  if (!hadPassage && forgotten.passageOpen) return announceDoorMechanism("HIDDEN PASSAGE REVEALED");
+  if (!hadPower && forgotten.powerRestored) return announceDoorMechanism("FORGOTTEN MACHINERY POWERED");
   return "";
 }
 
@@ -3054,8 +3242,8 @@ function evaluateStormProgress() {
   storm.chamberOpen = storm.shieldStable;
   storm.exitOpen =
     storm.chamberOpen && storm.tethers.includes("eye-relay");
-  if (!hadExit && storm.exitOpen) return "STORM EXIT // EYE RELAY OPEN";
-  if (!hadShield && storm.shieldStable) return "STORM SHIELD STABILIZED";
+  if (!hadExit && storm.exitOpen) return announceDoorMechanism("STORM EXIT // EYE RELAY OPEN");
+  if (!hadShield && storm.shieldStable) return announceDoorMechanism("STORM SHIELD STABILIZED");
   return "";
 }
 
@@ -3067,7 +3255,7 @@ function evaluateHeartProgress() {
     heart.expectedNodes.every((id, index) => heart.nodes[index] === id);
   heart.chamberOpen = heart.machineryRestored;
   if (!wasRestored && heart.machineryRestored) {
-    return "ANCIENT MACHINERY RESTORED // FINAL CHAMBER OPEN";
+    return announceDoorMechanism("ANCIENT MACHINERY RESTORED // FINAL CHAMBER OPEN");
   }
   return "";
 }
@@ -3298,7 +3486,7 @@ function updateBolometer(dt) {
         bolometer.tetherAnchor.y - (player.y + 18),
       );
       showMessage("TETHER LOCKED");
-      playTone(74, 0.5, 0.04, "triangle");
+      playWinchSound("lock");
       if (
         tutorial.step === "tether" &&
         bolometer.tetherAnchor.id === "dock"
@@ -3937,7 +4125,11 @@ function drawCinematic(time) {
   context.fillStyle = "#7e9387";
   context.font = "700 10px 'Segoe UI', sans-serif";
   context.fillText(
-    cinematic.kind === "ending" ? "ABYSSAL ARCHIVE // FINAL MEMORY" : "DIVE LOG // THE WHALE'S HEART",
+    cinematic.kind === "ending"
+      ? "ABYSSAL ARCHIVE // FINAL MEMORY"
+      : cinematic.kind === "chapter"
+        ? "ABYSSAL ARCHIVE // TRANSIT LOG"
+        : "DIVE LOG // THE WHALE'S HEART",
     WIDTH / 2,
     156,
   );
@@ -4154,11 +4346,8 @@ window.addEventListener("keydown", (event) => {
           ? engagePuzzleNode(bolometer.tetherAnchor)
           : `${bolometer.tetherAnchor.mechanism} RELEASED`;
         showMessage(feedback || `${bolometer.tetherAnchor.mechanism} ENGAGED`);
-        playTone(
-          bolometer.mechanismActive ? 196 : 112,
-          0.6,
-          0.035,
-          "square",
+        playWinchSound(
+          bolometer.mechanismActive ? "engage" : "release",
         );
       } else if (Math.abs(player.x - 1700) < 72) {
         showMessage("ARCHIVE NODE READ");

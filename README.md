@@ -28,3 +28,9 @@ Watch for its warning, use the sensor to read its unclassified return, and move
 before it closes in. Its strike drains device energy, but it retreats afterward.
 The chamber also gives a pressure warning before each non-lethal wind surge;
 moving platforms sway during the release.
+
+## Audio and Atmosphere
+
+All sounds are synthesized in-game with the Web Audio API; no external audio
+assets are used. Ambient drones, wind, footsteps, sensor pulses, winch and door
+mechanisms, and token pickups respond to movement and level changes.
