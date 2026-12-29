@@ -64,10 +64,15 @@ const bolometer = {
   winchRotation: 0,
   cableLength: 0,
   aimingAngle: 0,
+  scanConfidence: 0,
+  sensorReading: "AWAITING SCAN",
+  sensorStatus: "STANDBY",
   targets: [
-    { x: 610, y: 310, intensity: 72, radius: 145, phase: 0.3 },
-    { x: 1240, y: 255, intensity: 88, radius: 170, phase: 1.7 },
-    { x: 2040, y: 300, intensity: 96, radius: 180, phase: 3.1 },
+    { x: 610, y: 310, intensity: 42, radius: 145, phase: 0.3, name: "WEAK THERMAL", strength: "LOW", discovered: false },
+    { x: 1240, y: 255, intensity: 68, radius: 170, phase: 1.7, name: "CORE RESIDUE", strength: "MEDIUM", discovered: false },
+    { x: 2040, y: 300, intensity: 92, radius: 180, phase: 3.1, name: "LIVING HEAT", strength: "HIGH", discovered: false },
+    { x: 920, y: 210, intensity: 55, radius: 155, phase: 2.4, name: "COLD ENGINE", strength: "MEDIUM", discovered: false },
+    { x: 1810, y: 360, intensity: 78, radius: 165, phase: 4.1, name: "ANOMALOUS TRACE", strength: "HIGH", discovered: false },
   ],
 };
 
@@ -501,12 +506,10 @@ function resetPlayer() {
   bolometer.tetherProgress = 0;
   bolometer.tension = 0;
   bolometer.mechanismActive = false;
-  bolometer.tetherState = "disconnected";
-  bolometer.tetherAnchor = null;
-  bolometer.tetherProgress = 0;
-  bolometer.tension = 0;
-  bolometer.mechanismActive = false;
   bolometer.cableLength = 0;
+  bolometer.scanConfidence = 0;
+  bolometer.sensorReading = "AWAITING SCAN";
+  bolometer.sensorStatus = "STANDBY";
   world.cameraX = 0;
   showMessage("RETURNED TO CHECKPOINT");
 }
@@ -534,10 +537,22 @@ function activateSensor() {
   state.shake = 5;
   bolometer.lockedTarget = detectHeatSource();
   if (bolometer.lockedTarget) {
-    bolometer.heat = bolometer.lockedTarget.intensity;
-    showMessage("HEAT SOURCE ACQUIRED");
+    const source = bolometer.lockedTarget;
+    source.discovered = true;
+    const origin = getBolometerAim();
+    const distance = Math.hypot(source.x - origin.originX, source.y - origin.originY);
+    const rangeFactor = Math.max(0, 1 - distance / source.radius);
+    bolometer.heat = Math.round(source.intensity * (0.55 + rangeFactor * 0.45));
+    bolometer.scanConfidence = Math.round((1 - distance / source.radius) * 100);
+    bolometer.sensorReading = `${source.name} // ${bolometer.heat}%`;
+    bolometer.sensorStatus = "SOURCE CONFIRMED";
+    showMessage(`HEAT SOURCE IDENTIFIED // ${source.strength}`);
+    playTone(source.intensity > 80 ? 260 : source.intensity > 55 ? 185 : 150, 0.7, 0.07, "sine");
   } else {
     bolometer.heat = calculateAmbientHeat();
+    bolometer.scanConfidence = Math.round(bolometer.heat * 0.35);
+    bolometer.sensorReading = `NO SIGNAL // ${bolometer.heat}%`;
+    bolometer.sensorStatus = "SCAN CLEAR";
     showMessage("NO CONFIRMED HEAT SOURCE");
   }
   shootTether();
@@ -551,6 +566,14 @@ function resetDevice() {
   bolometer.heat = 0;
   bolometer.pulse = 0;
   bolometer.lockedTarget = null;
+  bolometer.tetherState = "disconnected";
+  bolometer.tetherAnchor = null;
+  bolometer.tetherProgress = 0;
+  bolometer.tension = 0;
+  bolometer.mechanismActive = false;
+  bolometer.scanConfidence = 0;
+  bolometer.sensorReading = "AWAITING SCAN";
+  bolometer.sensorStatus = "STANDBY";
   bolometer.cableLength = 0;
   player.sensor = 100;
   player.sensorReady = true;
@@ -1149,14 +1172,14 @@ function detectHeatSource() {
     const dx = target.x - aim.originX;
     const dy = target.y - aim.originY;
     const distance = Math.hypot(dx, dy);
-    if (distance > target.radius) continue;
+    if (distance > target.radius * 1.12) continue;
     const targetAngle = Math.atan2(dy, dx);
     let angleDifference = Math.abs(targetAngle - aim.angle);
     angleDifference = Math.atan2(Math.sin(angleDifference), Math.cos(angleDifference));
-    if (Math.abs(angleDifference) > 0.42) continue;
-    const alignment = 1 - Math.abs(angleDifference) / 0.42;
-    const proximity = 1 - distance / target.radius;
-    const score = target.intensity * 0.55 + alignment * 35 + proximity * 25;
+    if (Math.abs(angleDifference) > 0.32) continue;
+    const alignment = 1 - Math.abs(angleDifference) / 0.32;
+    const proximity = Math.max(0, 1 - distance / target.radius);
+    const score = target.intensity * 0.5 + alignment * 38 + proximity * 32;
     if (score > bestScore) {
       best = target;
       bestScore = score;
@@ -1173,7 +1196,15 @@ function calculateAmbientHeat() {
     const dy = target.y - aim.originY;
     const distance = Math.hypot(dx, dy);
     if (distance < target.radius * 1.25) {
-      heat = Math.max(heat, target.intensity * (1 - distance / (target.radius * 1.25)) * 0.42);
+      const targetAngle = Math.atan2(dy, dx);
+      let angleDifference = Math.abs(targetAngle - aim.angle);
+      angleDifference = Math.atan2(
+        Math.sin(angleDifference),
+        Math.cos(angleDifference),
+      );
+      const alignment = Math.max(0, 1 - Math.abs(angleDifference) / 0.5);
+      const proximity = Math.max(0, 1 - distance / (target.radius * 1.25));
+      heat = Math.max(heat, target.intensity * alignment * proximity * 0.72);
     }
   }
   return Math.round(Math.max(0, Math.min(100, heat)));
@@ -1197,6 +1228,11 @@ function updateBolometer(dt) {
         bolometer.lockedTarget.intensity *
           Math.max(0.35, 1 - distance / (bolometer.lockedTarget.radius * 2)),
       );
+      bolometer.scanConfidence = Math.round(
+        Math.max(0, 1 - distance / (bolometer.lockedTarget.radius * 1.8)) * 100,
+      );
+      bolometer.sensorReading =
+        `${bolometer.lockedTarget.name} // ${bolometer.heat}%`;
     }
     bolometer.cableLength += (distance - bolometer.cableLength) * Math.min(1, dt * 5);
   }
@@ -1347,23 +1383,40 @@ function drawHeatSources(time) {
     const dx = target.x - (player.x + player.w * 0.5);
     const dy = target.y - (player.y + 18);
     const distance = Math.hypot(dx, dy);
-    if (bolometer.lockedTarget !== target && distance > target.radius) continue;
+    const shouldReveal = target.discovered || bolometer.lockedTarget === target;
+    if (!shouldReveal && distance > target.radius) continue;
 
     context.save();
     const heatLevel = bolometer.lockedTarget === target
       ? 1
       : Math.max(0, 1 - distance / target.radius);
     const pulse = 0.75 + Math.sin(time * 0.004 + target.phase) * 0.25;
-    context.globalAlpha = heatLevel * pulse;
-    context.fillStyle = "#b8d1c4";
+    context.globalAlpha = target.discovered ? 0.48 + heatLevel * 0.42 : heatLevel * pulse;
+    context.fillStyle =
+      target.strength === "HIGH"
+        ? "#d2d4ba"
+        : target.strength === "MEDIUM"
+          ? "#b8d1c4"
+          : "#91aaa0";
     context.beginPath();
     context.arc(target.x, target.y, 5 + heatLevel * 4, 0, Math.PI * 2);
     context.fill();
-    context.strokeStyle = `rgba(174, 204, 190, ${0.25 + heatLevel * 0.55})`;
-    context.lineWidth = 1.5;
+    context.strokeStyle =
+      target.strength === "HIGH"
+        ? `rgba(210, 212, 186, ${0.35 + heatLevel * 0.6})`
+        : `rgba(174, 204, 190, ${0.25 + heatLevel * 0.55})`;
+    context.lineWidth = bolometer.lockedTarget === target ? 2.5 : 1.5;
     context.beginPath();
-    context.arc(target.x, target.y, 14 + heatLevel * 12, 0, Math.PI * 2);
+    context.arc(target.x, target.y, 14 + heatLevel * 12 + pulse * 3, 0, Math.PI * 2);
     context.stroke();
+
+    if (target.discovered) {
+      context.globalAlpha = 0.7;
+      context.fillStyle = "#c7d2cd";
+      context.font = "700 9px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.fillText(`${target.name} // ${target.intensity}%`, target.x, target.y - 30);
+    }
     context.restore();
   }
 }
@@ -1371,9 +1424,9 @@ function drawHeatSources(time) {
 function drawHeatIndicator() {
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.88)";
-  context.fillRect(24, 100, 236, 78);
+  context.fillRect(24, 100, 236, 98);
   context.strokeStyle = "rgba(157, 172, 164, 0.16)";
-  context.strokeRect(24.5, 100.5, 235, 77);
+  context.strokeRect(24.5, 100.5, 235, 97);
   context.fillStyle = "#87958f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
@@ -1391,6 +1444,13 @@ function drawHeatIndicator() {
     bolometer.lockedTarget ? `LOCK  ${bolometer.heat}%` : `SCAN  ${bolometer.heat}%`,
     42,
     168,
+  );
+  context.fillStyle = "#68766f";
+  context.font = "700 8px 'Segoe UI', sans-serif";
+  context.fillText(
+    `${bolometer.sensorStatus} // CONF ${bolometer.scanConfidence}%`,
+    42,
+    184,
   );
   context.restore();
 }
