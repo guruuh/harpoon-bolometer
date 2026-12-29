@@ -78,7 +78,7 @@ const bolometer = {
 
 const puzzles = {
   sequence: {
-    expected: ["low", "medium", "high"],
+    expected: ["weak", "core", "living"],
     entered: [],
     solved: false,
   },
@@ -92,6 +92,19 @@ const world = {
   width: 2600,
   height: HEIGHT,
   cameraX: 0,
+  wind: {
+    direction: 1,
+    intensity: 0,
+    gust: 0,
+    phase: 0,
+  },
+  windTokens: Array.from({ length: 12 }, (_, index) => ({
+    x: 180 + index * 205,
+    y: 110 + (index * 67) % 270,
+    baseY: 110 + (index * 67) % 270,
+    speed: 18 + (index % 4) * 8,
+    phase: index * 1.9,
+  })),
   anchors: [
     { id: "dock", x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
     { id: "elevator", x: 1080, y: 270, radius: 68, mechanism: "ELEVATOR LOCK" },
@@ -391,12 +404,13 @@ function drawControls() {
     ["SHIFT", "Run"],
     ["SPACE", "Jump"],
     ["MOUSE", "Aim"],
-    ["LEFT CLICK", "Sensor / Shoot tether"],
+    ["LEFT CLICK", "Scan heat sources"],
+    ["RIGHT CLICK", "Shoot / disconnect tether"],
     ["E", "Interact"],
     ["R", "Reset device"],
   ];
   controls.forEach(([key, action], index) => {
-    const y = 208 + index * 29;
+    const y = 199 + index * 27;
     context.textAlign = "left";
     context.fillStyle = "#737f79";
     context.font = "700 12px 'Segoe UI', sans-serif";
@@ -429,14 +443,37 @@ function drawCredits() {
   drawBackButton();
 }
 
-function updatePlayer(dt) {
+function updateWind(dt, time) {
+  const directionWave = Math.sin(time * 0.0002 + 0.45);
+  const gustWave = Math.max(0, Math.sin(time * 0.00074 + 1.2));
+  world.wind.direction = directionWave >= 0 ? 1 : -1;
+  world.wind.gust = Math.pow(gustWave, 5);
+  world.wind.intensity = Math.min(
+    1,
+    0.12 +
+      (0.5 + Math.sin(time * 0.00051 + 2.1) * 0.5) * 0.35 +
+      world.wind.gust * 0.5,
+  );
+
+  for (const token of world.windTokens) {
+    token.x += world.wind.direction * world.wind.intensity * token.speed * dt;
+    token.y = token.baseY + Math.sin(time * 0.0015 + token.phase) * 9;
+    if (token.x < 0) token.x += world.width;
+    if (token.x > world.width) token.x -= world.width;
+  }
+}
+
+function updatePlayer(dt, time) {
+  updateWind(dt, time);
   const left = keys.has("KeyA") || keys.has("ArrowLeft");
   const right = keys.has("KeyD") || keys.has("ArrowRight");
   const running = keys.has("ShiftLeft") || keys.has("ShiftRight");
   const direction = (right ? 1 : 0) - (left ? 1 : 0);
-  const maxSpeed = running ? 300 : 175;
+  const maxSpeed = (running ? 300 : 175) + world.wind.intensity * 40;
   const acceleration = player.grounded ? 1700 : 1000;
-  const deceleration = player.grounded ? 2100 : 420;
+  const deceleration =
+    (player.grounded ? 2100 : 420) *
+    (1 - world.wind.intensity * (player.grounded ? 0.7 : 0.55));
 
   if (direction !== 0) {
     player.vx += direction * acceleration * dt;
@@ -446,6 +483,12 @@ function updatePlayer(dt) {
     if (Math.abs(player.vx) <= deceleration * dt) player.vx = 0;
     else player.vx -= Math.sign(player.vx) * deceleration * dt;
   }
+  player.vx +=
+    world.wind.direction *
+    world.wind.intensity *
+    (player.grounded ? 1500 : 900) *
+    dt;
+  player.vx = Math.max(-maxSpeed, Math.min(maxSpeed, player.vx));
 
   player.vy += 1500 * dt;
   player.vy = Math.min(player.vy, 900);
@@ -540,10 +583,6 @@ function jump() {
 }
 
 function activateSensor() {
-  if (bolometer.tetherState === "connected") {
-    disconnectTether();
-    return;
-  }
   if (bolometer.energy < 18) {
     showMessage("INSUFFICIENT DEVICE ENERGY");
     return;
@@ -561,11 +600,13 @@ function activateSensor() {
     const distance = Math.hypot(source.x - origin.originX, source.y - origin.originY);
     const rangeFactor = Math.max(0, 1 - distance / source.radius);
     bolometer.heat = Math.round(source.intensity * (0.55 + rangeFactor * 0.45));
-    bolometer.scanConfidence = Math.round((1 - distance / source.radius) * 100);
+    bolometer.scanConfidence = Math.round(
+      Math.max(0, Math.min(100, (1 - distance / source.radius) * 100)),
+    );
     bolometer.sensorReading = `${source.name} // ${bolometer.heat}%`;
     bolometer.sensorStatus = "SOURCE CONFIRMED";
-    recordHeatSequence(source.strength);
     showMessage(`HEAT SOURCE IDENTIFIED // ${source.strength}`);
+    recordHeatSequence(source);
     playTone(source.intensity > 80 ? 260 : source.intensity > 55 ? 185 : 150, 0.7, 0.07, "sine");
   } else {
     bolometer.heat = calculateAmbientHeat();
@@ -574,7 +615,6 @@ function activateSensor() {
     bolometer.sensorStatus = "SCAN CLEAR";
     showMessage("NO CONFIRMED HEAT SOURCE");
   }
-  shootTether();
   playTone(220, 0.15, 0.06, "sine");
   playTone(110, 0.65, 0.045, "triangle", 0.12);
 }
@@ -772,7 +812,11 @@ function drawMovingClouds(time) {
   context.save();
   context.translate(-world.cameraX * 0.14, 0);
   for (let i = 0; i < 9; i++) {
-    const baseX = i * 410 - ((time * (0.006 + i % 3 * 0.002)) % 410);
+    const drift =
+      time *
+      (0.006 + (i % 3) * 0.002) *
+      (1 + world.wind.direction * world.wind.intensity * 0.35);
+    const baseX = i * 410 - (drift % 410);
     const y = 48 + (i * 67) % 210;
     context.globalAlpha = 0.035 + (i % 4) * 0.012;
     context.fillStyle = "#abb8b2";
@@ -790,7 +834,14 @@ function drawSuspendedBridge(x, y, w, time, phase) {
   context.lineWidth = 5;
   context.beginPath();
   context.moveTo(x, y - 78);
-  context.quadraticCurveTo(x + w * 0.5, y - 56 + Math.sin(time * 0.001 + phase) * 2, x + w, y - 78);
+  context.quadraticCurveTo(
+    x + w * 0.5 + world.wind.direction * world.wind.intensity * 4,
+    y - 56 +
+      Math.sin(time * 0.001 + phase) * 2 +
+      world.wind.gust * 5,
+    x + w,
+    y - 78,
+  );
   context.stroke();
 
   context.lineWidth = 2;
@@ -819,14 +870,20 @@ function drawHangingCables(time) {
   context.lineWidth = 3;
   for (let i = 0; i < 6; i++) {
     const x = 170 + i * 390 - world.cameraX * 0.22;
+    const sway =
+      world.wind.direction *
+      world.wind.intensity *
+      (8 + world.wind.gust * 20);
     context.beginPath();
     context.moveTo(x, -10);
     context.bezierCurveTo(
       x - 28,
       90,
-      x + 38,
+      x + 38 + sway * 0.55,
       230 + i * 12,
-      x + 8 + Math.sin(time * 0.0005 + i) * 4,
+      x + 8 +
+        Math.sin(time * 0.0005 + i) * 4 +
+        sway,
       330,
     );
     context.stroke();
@@ -890,7 +947,11 @@ function drawSteam(time) {
   context.save();
   context.fillStyle = "rgba(178, 191, 185, 0.09)";
   for (let i = 0; i < 5; i++) {
-    const px = 330 + i * 470 - world.cameraX * 0.15;
+    const px =
+      330 +
+      i * 470 -
+      world.cameraX * 0.15 +
+      world.wind.direction * world.wind.intensity * (time * 0.018 % 90);
     const py = 352 - ((time * 0.018 + i * 24) % 75);
     context.beginPath();
     context.ellipse(px + Math.sin(time * 0.001 + i) * 12, py, 16 + i % 3 * 4, 7, 0, 0, Math.PI * 2);
@@ -993,6 +1054,75 @@ function drawChamberVisibility(time) {
   context.restore();
 }
 
+function drawWindTokens(time) {
+  context.save();
+  for (const token of world.windTokens) {
+    const bob = Math.sin(time * 0.002 + token.phase) * 3;
+    context.save();
+    context.translate(token.x, token.y + bob);
+    context.rotate(world.wind.direction * world.wind.intensity * 0.15);
+    context.fillStyle = "rgba(181, 196, 188, 0.72)";
+    context.fillRect(-5, -2, 10, 4);
+    context.fillStyle = "rgba(218, 226, 221, 0.46)";
+    context.fillRect(-2, -1, 5, 2);
+    context.restore();
+  }
+  context.restore();
+}
+
+function drawWindParticles(time) {
+  const direction = world.wind.direction;
+  const velocity = direction * (0.025 + world.wind.intensity * 0.075);
+  context.save();
+  context.strokeStyle = `rgba(190, 205, 198, ${0.08 + world.wind.intensity * 0.18})`;
+  context.lineWidth = 1;
+  for (let i = 0; i < 30; i++) {
+    const rawX = i * 83 + time * velocity;
+    const x = ((rawX % (WIDTH + 120)) + (WIDTH + 120)) % (WIDTH + 120) - 60;
+    const y = (i * 47 + 29) % (HEIGHT - 100) + 28;
+    const length = 5 + world.wind.intensity * (8 + (i % 4) * 3);
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(x + direction * length, y + Math.sin(time * 0.003 + i) * 1.5);
+    context.stroke();
+  }
+  context.restore();
+}
+
+function drawWindIndicator(time) {
+  const severe = world.wind.intensity > 0.72;
+  const directionArrow = world.wind.direction > 0 ? ">>" : "<<";
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.88)";
+  context.fillRect(710, 24, 226, 66);
+  context.strokeStyle = severe
+    ? `rgba(190, 158, 142, ${0.22 + Math.sin(time * 0.012) * 0.12})`
+    : "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(710.5, 24.5, 225, 65);
+  context.textAlign = "left";
+  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.fillStyle = severe ? "#c5a99c" : "#87958f";
+  context.fillText(
+    severe ? `WIND WARNING  ${directionArrow}` : `CROSSWIND  ${directionArrow}`,
+    728,
+    47,
+  );
+  context.fillStyle = "#303936";
+  context.fillRect(728, 59, 184, 5);
+  context.fillStyle = severe ? "#c18f7d" : "#9eb7aa";
+  context.fillRect(728, 59, 184 * world.wind.intensity, 5);
+  context.font = "700 8px 'Segoe UI', sans-serif";
+  context.fillStyle = severe ? "#c5a99c" : "#68766f";
+  context.fillText(
+    severe
+      ? "SEVERE GUST // SECURE YOUR FOOTING"
+      : `${Math.round(world.wind.intensity * 100)}% // ${world.wind.direction > 0 ? "EASTWARD" : "WESTWARD"}`,
+    728,
+    79,
+  );
+  context.restore();
+}
+
 function drawWorld(time) {
   const sky = context.createLinearGradient(0, 0, 0, HEIGHT);
   sky.addColorStop(0, "#101718");
@@ -1055,6 +1185,7 @@ function drawWorld(time) {
   drawSuspendedBridge(760, 424, 60, time, 0);
   drawSuspendedBridge(1340, 424, 70, time, 1.4);
   drawSuspendedBridge(1830, 424, 70, time, 2.8);
+  drawWindTokens(time);
 
   context.strokeStyle = "rgba(106, 122, 115, 0.42)";
   context.lineWidth = 2;
@@ -1088,6 +1219,7 @@ function drawWorld(time) {
   context.fillStyle = light;
   context.fillRect(0, 0, WIDTH, HEIGHT);
 
+  drawWindParticles(time);
   drawChamberVisibility(time);
 
   const flicker = Math.sin(time * 0.011);
@@ -1207,28 +1339,32 @@ function detectHeatSource() {
   return best;
 }
 
-function recordHeatSequence(strength) {
+function recordHeatSequence(source) {
   if (puzzles.sequence.solved) return;
-  const level = strength.toLowerCase();
   const nextIndex = puzzles.sequence.entered.length;
-  if (level === puzzles.sequence.expected[nextIndex]) {
-    puzzles.sequence.entered.push(level);
+  if (source.id === puzzles.sequence.expected[nextIndex]) {
+    puzzles.sequence.entered.push(source.id);
     if (puzzles.sequence.entered.length === puzzles.sequence.expected.length) {
       puzzles.sequence.solved = true;
-      showMessage("SENSOR SEQUENCE ACCEPTED");
+      const milestone = evaluatePuzzleProgress();
+      showMessage(milestone || "SENSOR SEQUENCE ACCEPTED");
       playTone(310, 0.9, 0.06, "sine");
-      evaluatePuzzleProgress();
     } else {
-      showMessage(`SEQUENCE ${puzzles.sequence.entered.length}/3 ACCEPTED`);
+      showMessage(
+        `SIGNAL ${puzzles.sequence.entered.length}/3 ACCEPTED // NEXT ${puzzles.sequence.expected[nextIndex + 1].toUpperCase()}`,
+      );
     }
   } else {
     puzzles.sequence.entered = [];
-    showMessage("SENSOR SEQUENCE FAILED // RESET");
+    showMessage(`WRONG SOURCE // RESTART WITH ${puzzles.sequence.expected[0].toUpperCase()}`);
     playTone(72, 0.55, 0.06, "sawtooth");
   }
 }
 
 function evaluatePuzzleProgress() {
+  const hadPower = puzzles.powerRestored;
+  const hadFirstDoor = puzzles.firstDoorOpen;
+  const hadHiddenChamber = puzzles.hiddenChamberOpen;
   if (puzzles.winchNodes.length >= 3) {
     puzzles.powerRestored = true;
   }
@@ -1238,23 +1374,24 @@ function evaluatePuzzleProgress() {
     puzzles.powerRestored &&
     puzzles.sequence.solved &&
     puzzles.winchNodes.length >= 4;
-  if (puzzles.firstDoorOpen) {
-    showMessage("MECHANICAL DOOR UNLOCKED");
-  }
-  if (puzzles.hiddenChamberOpen) {
-    showMessage("HIDDEN CHAMBER UNSEALED");
-  }
+  if (!hadHiddenChamber && puzzles.hiddenChamberOpen) return "HIDDEN CHAMBER UNSEALED";
+  if (!hadFirstDoor && puzzles.firstDoorOpen) return "MECHANICAL DOOR UNLOCKED";
+  if (!hadPower && puzzles.powerRestored) return "DOCK POWER RESTORED";
+  return "";
 }
 
 function engagePuzzleNode(anchor) {
-  if (!bolometer.mechanismActive) return;
-  if (!puzzles.winchNodes.includes(anchor.id)) {
-    puzzles.winchNodes.push(anchor.id);
+  if (!bolometer.mechanismActive) return "";
+  if (puzzles.winchNodes.includes(anchor.id)) {
+    return `${anchor.mechanism} ALREADY LINKED`;
   }
-  evaluatePuzzleProgress();
+  puzzles.winchNodes.push(anchor.id);
+  const milestone = evaluatePuzzleProgress();
+  if (milestone) return milestone;
   if (!puzzles.powerRestored) {
-    showMessage(`WINCH NODE ${puzzles.winchNodes.length}/3 LINKED`);
+    return `WINCH NODE ${puzzles.winchNodes.length}/3 LINKED`;
   }
+  return `CHAMBER NODE ${puzzles.winchNodes.length}/4 LINKED // SEQUENCE REQUIRED`;
 }
 
 function calculateAmbientHeat() {
@@ -1527,48 +1664,62 @@ function drawHeatIndicator() {
 function drawPuzzleHud() {
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.88)";
-  context.fillRect(24, 264, 236, 104);
+  context.fillRect(24, 264, 236, 152);
   context.strokeStyle = "rgba(157, 172, 164, 0.16)";
-  context.strokeRect(24.5, 264.5, 235, 103);
+  context.strokeRect(24.5, 264.5, 235, 151);
   context.fillStyle = "#87958f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
-  context.fillText("DOCK RESTORATION", 42, 287);
+  context.fillText("PUZZLE // SCAN WEAK > CORE > LIVING", 42, 284);
 
   context.fillStyle = "#26302d";
-  context.fillRect(42, 298, 176, 5);
+  context.fillRect(42, 295, 176, 5);
   const sequenceProgress =
     puzzles.sequence.solved ? 1 : puzzles.sequence.entered.length / 3;
   context.fillStyle = puzzles.sequence.solved ? "#b8cbc1" : "#84958d";
-  context.fillRect(42, 298, 176 * sequenceProgress, 5);
+  context.fillRect(42, 295, 176 * sequenceProgress, 5);
   context.fillStyle = "#aab7b1";
   context.font = "700 9px 'Segoe UI', sans-serif";
   context.fillText(
     puzzles.sequence.solved
-      ? "SENSORS // COMPLETE"
-      : `SENSORS // ${puzzles.sequence.entered.length}/3`,
+      ? "SENSOR ORDER // COMPLETE"
+      : `NEXT SENSOR // ${puzzles.sequence.expected[puzzles.sequence.entered.length].toUpperCase()}`,
     42,
-    318,
+    315,
   );
 
   context.fillStyle = puzzles.powerRestored ? "#b8cbc1" : "#68766f";
   context.fillText(
     puzzles.powerRestored
       ? "POWER // RESTORED"
-      : `WINCH // ${puzzles.winchNodes.length}/3`,
+      : `POWER // NEEDS ${puzzles.winchNodes.length}/3 NODES`,
     42,
-    338,
+    336,
+  );
+  context.fillStyle = puzzles.firstDoorOpen ? "#b8cbc1" : "#68766f";
+  context.fillText(
+    puzzles.firstDoorOpen
+      ? "DOCK LATCH // OPEN"
+      : "DOCK LATCH // NEEDS ORDER + POWER",
+    42,
+    356,
   );
   context.fillStyle = puzzles.hiddenChamberOpen ? "#d2d4ba" : "#68766f";
   context.fillText(
-    puzzles.hiddenChamberOpen ? "CHAMBER // UNSEALED" : "CHAMBER // SEALED",
+    puzzles.hiddenChamberOpen
+      ? "CHAMBER // UNSEALED"
+      : `CHAMBER // NEEDS 4 NODES (${puzzles.winchNodes.length}/4)`,
     42,
-    358,
+    376,
   );
+  context.fillStyle = "#56615c";
+  context.font = "500 8px 'Segoe UI', sans-serif";
+  context.fillText("LMB SCAN  //  RMB TETHER  //  E ENGAGE", 42, 396);
   context.restore();
 }
 
 function drawWorldHud(time) {
+  drawWindIndicator(time);
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.82)";
   context.fillRect(24, 24, 236, 66);
@@ -1666,7 +1817,7 @@ function goBack() {
 function draw(time) {
   const dt = Math.min(0.033, (time - lastTime) / 1000);
   lastTime = time;
-  if (state.screen === "game") updatePlayer(dt);
+  if (state.screen === "game") updatePlayer(dt, time);
   playDistantSound(time);
   state.fade = Math.max(0, state.fade - dt * 3.2);
   state.clickPulse = Math.max(0, state.clickPulse - dt * 3.5);
@@ -1747,6 +1898,18 @@ canvas.addEventListener("click", (event) => {
   if (pointInRect(point, { x: 112, y: 421, w: 156, h: 40 })) goBack();
 });
 
+canvas.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+});
+
+canvas.addEventListener("mousedown", (event) => {
+  if (state.screen === "game" && event.button === 2) {
+    event.preventDefault();
+    startAmbience();
+    shootTether();
+  }
+});
+
 window.addEventListener("keydown", (event) => {
   keys.add(event.code);
   if (event.code === "Escape") {
@@ -1766,14 +1929,10 @@ window.addEventListener("keydown", (event) => {
       ) {
         bolometer.mechanismActive = !bolometer.mechanismActive;
         bolometer.winchRotation = bolometer.mechanismActive ? 1 : 0;
-        if (bolometer.mechanismActive) {
-          engagePuzzleNode(bolometer.tetherAnchor);
-        }
-        showMessage(
-          bolometer.mechanismActive
-            ? `${bolometer.tetherAnchor.mechanism} ENGAGED`
-            : `${bolometer.tetherAnchor.mechanism} RELEASED`,
-        );
+        const feedback = bolometer.mechanismActive
+          ? engagePuzzleNode(bolometer.tetherAnchor)
+          : `${bolometer.tetherAnchor.mechanism} RELEASED`;
+        showMessage(feedback || `${bolometer.tetherAnchor.mechanism} ENGAGED`);
         playTone(
           bolometer.mechanismActive ? 196 : 112,
           0.6,
