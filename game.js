@@ -51,6 +51,20 @@ const player = {
   sensorReady: true,
 };
 
+const bolometer = {
+  energy: 100,
+  heat: 0,
+  pulse: 0,
+  lockedTarget: null,
+  cableLength: 0,
+  aimingAngle: 0,
+  targets: [
+    { x: 610, y: 310, intensity: 72, radius: 145, phase: 0.3 },
+    { x: 1240, y: 255, intensity: 88, radius: 170, phase: 1.7 },
+    { x: 2040, y: 300, intensity: 96, radius: 180, phase: 3.1 },
+  ],
+};
+
 const world = {
   width: 2600,
   height: HEIGHT,
@@ -429,6 +443,7 @@ function updatePlayer(dt) {
     player.sensor = Math.max(0, player.sensor - 55 * dt);
     if (player.sensor === 0) player.sensorReady = true;
   }
+  updateBolometer(dt);
 }
 
 function resolveHorizontalCollisions() {
@@ -465,6 +480,11 @@ function resetPlayer() {
   player.y = 386;
   player.vx = 0;
   player.vy = 0;
+  bolometer.energy = 100;
+  bolometer.heat = 0;
+  bolometer.pulse = 0;
+  bolometer.lockedTarget = null;
+  bolometer.cableLength = 0;
   world.cameraX = 0;
   showMessage("RETURNED TO CHECKPOINT");
 }
@@ -477,21 +497,34 @@ function jump() {
 }
 
 function activateSensor() {
-  if (!player.sensorReady) {
-    showMessage("DEVICE CHARGING");
+  if (bolometer.energy < 18) {
+    showMessage("INSUFFICIENT DEVICE ENERGY");
     return;
   }
   startAmbience();
-  player.sensor = 100;
-  player.sensorReady = false;
+  bolometer.energy -= 18;
+  bolometer.pulse = 1;
+  player.sensorReady = bolometer.energy >= 18;
   state.shake = 5;
-  showMessage("SONAR PULSE SENT");
+  bolometer.lockedTarget = detectHeatSource();
+  if (bolometer.lockedTarget) {
+    bolometer.heat = bolometer.lockedTarget.intensity;
+    showMessage("HEAT SOURCE ACQUIRED");
+  } else {
+    bolometer.heat = calculateAmbientHeat();
+    showMessage("NO CONFIRMED HEAT SOURCE");
+  }
   playTone(220, 0.15, 0.06, "sine");
   playTone(110, 0.65, 0.045, "triangle", 0.12);
 }
 
 function resetDevice() {
   startAmbience();
+  bolometer.energy = 100;
+  bolometer.heat = 0;
+  bolometer.pulse = 0;
+  bolometer.lockedTarget = null;
+  bolometer.cableLength = 0;
   player.sensor = 100;
   player.sensorReady = true;
   showMessage("DEVICE RESET");
@@ -1017,18 +1050,189 @@ function drawInteractor(time) {
   }
 }
 
-function drawSensor(time) {
-  if (!player.sensorReady) return;
+function getBolometerAim() {
   const worldMouseX = state.mouse.x + world.cameraX;
   const worldMouseY = state.mouse.y;
   const originX = player.x + player.w / 2;
   const originY = player.y + 18;
-  const angle = Math.atan2(worldMouseY - originY, worldMouseX - originX);
+  return {
+    originX,
+    originY,
+    angle: Math.atan2(worldMouseY - originY, worldMouseX - originX),
+  };
+}
+
+function detectHeatSource() {
+  const aim = getBolometerAim();
+  let best = null;
+  let bestScore = -1;
+  for (const target of bolometer.targets) {
+    const dx = target.x - aim.originX;
+    const dy = target.y - aim.originY;
+    const distance = Math.hypot(dx, dy);
+    if (distance > target.radius) continue;
+    const targetAngle = Math.atan2(dy, dx);
+    let angleDifference = Math.abs(targetAngle - aim.angle);
+    angleDifference = Math.atan2(Math.sin(angleDifference), Math.cos(angleDifference));
+    if (Math.abs(angleDifference) > 0.42) continue;
+    const alignment = 1 - Math.abs(angleDifference) / 0.42;
+    const proximity = 1 - distance / target.radius;
+    const score = target.intensity * 0.55 + alignment * 35 + proximity * 25;
+    if (score > bestScore) {
+      best = target;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function calculateAmbientHeat() {
+  const aim = getBolometerAim();
+  let heat = 4 + Math.sin(performance.now() * 0.0017) * 3;
+  for (const target of bolometer.targets) {
+    const dx = target.x - aim.originX;
+    const dy = target.y - aim.originY;
+    const distance = Math.hypot(dx, dy);
+    if (distance < target.radius * 1.25) {
+      heat = Math.max(heat, target.intensity * (1 - distance / (target.radius * 1.25)) * 0.42);
+    }
+  }
+  return Math.round(Math.max(0, Math.min(100, heat)));
+}
+
+function updateBolometer(dt) {
+  bolometer.aimingAngle = getBolometerAim().angle;
+  bolometer.energy = Math.min(100, bolometer.energy + 7 * dt);
+  if (!bolometer.lockedTarget) {
+    bolometer.heat = calculateAmbientHeat();
+  } else {
+    const dx = bolometer.lockedTarget.x - player.x;
+    const dy = bolometer.lockedTarget.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > bolometer.lockedTarget.radius * 1.8) {
+      bolometer.lockedTarget = null;
+      bolometer.cableLength = 0;
+      bolometer.heat = calculateAmbientHeat();
+    } else {
+      bolometer.heat = Math.round(
+        bolometer.lockedTarget.intensity *
+          Math.max(0.35, 1 - distance / (bolometer.lockedTarget.radius * 2)),
+      );
+    }
+    bolometer.cableLength += (distance - bolometer.cableLength) * Math.min(1, dt * 5);
+  }
+  bolometer.pulse = Math.max(0, bolometer.pulse - dt * 0.85);
+}
+
+function drawSensor(time) {
+  const aim = getBolometerAim();
+  bolometer.aimingAngle = aim.angle;
+
   context.save();
-  context.translate(originX, originY);
-  context.rotate(angle);
+  context.translate(aim.originX, aim.originY);
+  context.rotate(aim.angle);
+
   context.fillStyle = "#c0cbc6";
-  context.fillRect(10, -2, 28, 4);
+  context.fillRect(10, -3, 34, 6);
+  context.fillStyle = "#59645f";
+  context.fillRect(38, -7, 11, 14);
+
+  if (bolometer.pulse > 0) {
+    const radius = 48 + (1 - bolometer.pulse) * 210;
+    context.save();
+    context.rotate(-aim.angle);
+    context.strokeStyle = `rgba(194, 220, 207, ${bolometer.pulse * 0.72})`;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(0, 0, radius, -0.42, 0.42);
+    context.stroke();
+    context.restore();
+  }
+
+  context.restore();
+
+  drawWinchCable(time);
+  drawHeatSources(time);
+}
+
+function drawWinchCable(time) {
+  if (!bolometer.lockedTarget) return;
+  const originX = player.x + player.w * 0.5;
+  const originY = player.y + 18;
+  const target = bolometer.lockedTarget;
+  context.save();
+  context.strokeStyle = "rgba(191, 210, 201, 0.82)";
+  context.lineWidth = 1.5;
+  context.setLineDash([7, 5]);
+  context.beginPath();
+  context.moveTo(originX, originY);
+  context.bezierCurveTo(
+    originX + (target.x - originX) * 0.35,
+    originY - 28 + Math.sin(time * 0.004) * 4,
+    originX + (target.x - originX) * 0.72,
+    target.y - 22,
+    target.x,
+    target.y,
+  );
+  context.stroke();
+  context.setLineDash([]);
+  context.fillStyle = "#cbd8d2";
+  context.beginPath();
+  context.arc(target.x, target.y, 5, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+}
+
+function drawHeatSources(time) {
+  for (const target of bolometer.targets) {
+    const dx = target.x - (player.x + player.w * 0.5);
+    const dy = target.y - (player.y + 18);
+    const distance = Math.hypot(dx, dy);
+    if (bolometer.lockedTarget !== target && distance > target.radius) continue;
+
+    context.save();
+    const heatLevel = bolometer.lockedTarget === target
+      ? 1
+      : Math.max(0, 1 - distance / target.radius);
+    const pulse = 0.75 + Math.sin(time * 0.004 + target.phase) * 0.25;
+    context.globalAlpha = heatLevel * pulse;
+    context.fillStyle = "#b8d1c4";
+    context.beginPath();
+    context.arc(target.x, target.y, 5 + heatLevel * 4, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = `rgba(174, 204, 190, ${0.25 + heatLevel * 0.55})`;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(target.x, target.y, 14 + heatLevel * 12, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+  }
+}
+
+function drawHeatIndicator() {
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.88)";
+  context.fillRect(24, 100, 236, 78);
+  context.strokeStyle = "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(24.5, 100.5, 235, 77);
+  context.fillStyle = "#87958f";
+  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.textAlign = "left";
+  context.fillText("THERMAL RETURN", 42, 123);
+
+  for (let i = 0; i < 12; i++) {
+    const active = bolometer.heat >= (i + 1) / 12 * 100;
+    context.fillStyle = active ? (i > 8 ? "#d4d8c5" : "#9eb7aa") : "#26302d";
+    context.fillRect(42 + i * 14, 136, 10, 22);
+  }
+
+  context.fillStyle = bolometer.lockedTarget ? "#cbd6d0" : "#68766f";
+  context.font = "700 12px 'Segoe UI', sans-serif";
+  context.fillText(
+    bolometer.lockedTarget ? `LOCK  ${bolometer.heat}%` : `SCAN  ${bolometer.heat}%`,
+    42,
+    168,
+  );
   context.restore();
 }
 
@@ -1041,13 +1245,19 @@ function drawWorldHud(time) {
   context.fillStyle = "#87958f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
-  context.fillText("BOLOMETER // SIGNAL", 42, 47);
+  context.fillText("BOLOMETER // ENERGY", 42, 47);
 
   context.fillStyle = "#303936";
   context.fillRect(42, 58, 176, 5);
-  context.fillStyle = player.sensorReady ? "#a9bbb3" : "#6f7a76";
-  context.fillRect(42, 58, 176 * (1 - player.sensor / 100), 5);
+  context.fillStyle = bolometer.energy > 18 ? "#a9bbb3" : "#7c625d";
+  context.fillRect(42, 58, 176 * bolometer.energy / 100, 5);
+  context.fillStyle = "#9aa8a2";
+  context.textAlign = "right";
+  context.font = "700 9px 'Segoe UI', sans-serif";
+  context.fillText(`${Math.round(bolometer.energy)}%`, 218, 47);
   context.restore();
+
+  drawHeatIndicator();
 
   context.fillStyle = "#68746f";
   context.font = "600 10px 'Segoe UI', sans-serif";
