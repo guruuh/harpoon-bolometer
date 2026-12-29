@@ -25,12 +25,22 @@ archive sequence.
 
 In the Heart chamber, a shadow can track nearby movement and Bolometer pulses.
 Watch for its warning, use the sensor to read its unclassified return, and move
-before it closes in. Its strike drains device energy, but it retreats afterward.
-The chamber also gives a pressure warning before each non-lethal wind surge;
-moving platforms sway during the release.
+before it closes in. Its strike drains device energy and suit integrity, but it
+retreats afterward. Storm arcs also damage suit integrity. At zero integrity,
+the player returns to the latest checkpoint. The Heart chamber gives a pressure
+warning before each non-lethal wind surge; moving platforms sway during release.
 
 ## Audio and Atmosphere
 
 All sounds are synthesized in-game with the Web Audio API; no external audio
 assets are used. Ambient drones, wind, footsteps, sensor pulses, winch and door
 mechanisms, and token pickups respond to movement and level changes.
+
+## Settings and Progress
+
+The settings menu provides master, music, and sound-effects volume, brightness,
+mouse sensitivity, screen shake, and fullscreen controls. Settings are stored
+locally in the browser. Continue restores the latest level checkpoint, unlocked
+and completed levels, puzzle state, discovered heat sources, and collected
+tokens. Progress autosaves after scans, mechanism interactions, token pickups,
+and checkpoint or level-completion events.

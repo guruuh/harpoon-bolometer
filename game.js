@@ -9,6 +9,7 @@ const state = {
   screen: "main",
   selected: 0,
   mouse: { x: -100, y: -100 },
+  rawMouse: null,
   hovered: -1,
   message: "",
   messageUntil: 0,
@@ -17,7 +18,9 @@ const state = {
   clickPulse: 0,
   audioContext: null,
   ambienceStarted: false,
+  masterGain: null,
   ambienceGain: null,
+  sfxGain: null,
   ambienceNodes: null,
   ambienceLevel: -1,
   ambienceWindBase: 0,
@@ -26,6 +29,7 @@ const state = {
   nextDistantSound: 0,
   nextWindAudioUpdate: 0,
   nextFootstepAt: 0,
+  draggingSetting: "",
   lastScareZone: "",
   cinematic: {
     active: false,
@@ -35,6 +39,10 @@ const state = {
   },
   settings: {
     volume: 65,
+    musicVolume: 65,
+    sfxVolume: 80,
+    brightness: 100,
+    mouseSensitivity: 100,
     screenShake: true,
     fullscreen: false,
   },
@@ -63,6 +71,8 @@ const player = {
   sensor: 100,
   sensorReady: true,
   ridingPlatform: null,
+  health: 100,
+  maxHealth: 100,
 };
 
 const bolometer = {
@@ -203,6 +213,8 @@ const world = {
   level4Unlocked: false,
   level5Unlocked: false,
   currentLevel: 1,
+  checkpoint: { level: 1, x: 170, y: 386 },
+  completedLevels: [],
   levelIntroSeen: { 2: false, 3: false, 4: false },
   unknownPresence: {
     nextAt: 0,
@@ -386,20 +398,39 @@ let lastTime = performance.now();
 function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem("harpoon-bolometer-settings"));
-    if (saved && typeof saved === "object") {
-      state.settings.volume = Number.isFinite(saved.volume) ? saved.volume : 65;
-      state.settings.screenShake =
-        typeof saved.screenShake === "boolean" ? saved.screenShake : true;
-    }
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+    state.settings.volume = settingValue(saved.volume, 65, 0, 100);
+    state.settings.musicVolume = settingValue(saved.musicVolume, 65, 0, 100);
+    state.settings.sfxVolume = settingValue(saved.sfxVolume, 80, 0, 100);
+    state.settings.brightness = settingValue(saved.brightness, 100, 20, 120);
+    state.settings.mouseSensitivity = settingValue(
+      saved.mouseSensitivity,
+      100,
+      25,
+      200,
+    );
+    state.settings.screenShake =
+      typeof saved.screenShake === "boolean" ? saved.screenShake : true;
+    state.settings.fullscreen = Boolean(document.fullscreenElement);
   } catch {
-    state.settings.volume = 65;
-    state.settings.screenShake = true;
+    showMessage("SETTINGS COULD NOT BE READ // USING DEFAULTS");
   }
 }
 
+function settingValue(value, fallback, min, max) {
+  return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+}
+
 function saveSettings() {
-  localStorage.setItem("harpoon-bolometer-settings", JSON.stringify(state.settings));
-  setAmbienceVolume();
+  try {
+    localStorage.setItem(
+      "harpoon-bolometer-settings",
+      JSON.stringify(state.settings),
+    );
+    setAmbienceVolume();
+  } catch {
+    showMessage("SETTINGS COULD NOT BE SAVED", 3000);
+  }
 }
 
 function hasSave() {
@@ -408,6 +439,380 @@ function hasSave() {
   } catch {
     return false;
   }
+}
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function checkpointForLevel(level) {
+  const starts = {
+    1: 170,
+    2: world.level2Start + 35,
+    3: world.level3Start + 35,
+    4: world.level4Start + 35,
+    5: world.level5Start + 35,
+  };
+  return { level, x: starts[level] || starts[1], y: 386 };
+}
+
+function puzzleSnapshot() {
+  return {
+    sequence: {
+      entered: [...puzzles.sequence.entered],
+      solved: puzzles.sequence.solved,
+      winchNodes: [...puzzles.winchNodes],
+      powerRestored: puzzles.powerRestored,
+      firstDoorOpen: puzzles.firstDoorOpen,
+      hiddenChamberOpen: puzzles.hiddenChamberOpen,
+    },
+    advanced: {
+      entered: [...puzzles.advanced.entered],
+      solved: puzzles.advanced.solved,
+      nodes: [...puzzles.advanced.nodes],
+      powerRestored: puzzles.advanced.powerRestored,
+      bulkheadOpen: puzzles.advanced.bulkheadOpen,
+      chamberOpen: puzzles.advanced.chamberOpen,
+    },
+    forgotten: {
+      entered: [...puzzles.forgotten.entered],
+      solved: puzzles.forgotten.solved,
+      nodes: [...puzzles.forgotten.nodes],
+      powerRestored: puzzles.forgotten.powerRestored,
+      passageOpen: puzzles.forgotten.passageOpen,
+      chamberOpen: puzzles.forgotten.chamberOpen,
+    },
+    storm: {
+      entered: [...puzzles.storm.entered],
+      solved: puzzles.storm.solved,
+      tethers: [...puzzles.storm.tethers],
+      shieldStable: puzzles.storm.shieldStable,
+      chamberOpen: puzzles.storm.chamberOpen,
+      exitOpen: puzzles.storm.exitOpen,
+      complete: puzzles.storm.complete,
+    },
+    heart: {
+      entered: [...puzzles.heart.entered],
+      solved: puzzles.heart.solved,
+      nodes: [...puzzles.heart.nodes],
+      machineryRestored: puzzles.heart.machineryRestored,
+      chamberOpen: puzzles.heart.chamberOpen,
+      introSeen: puzzles.heart.introSeen,
+      endingStarted: puzzles.heart.endingStarted,
+      complete: puzzles.heart.complete,
+    },
+  };
+}
+
+function createSaveData() {
+  const unlockedLevels = [1];
+  if (world.level2Unlocked) unlockedLevels.push(2);
+  if (world.level3Unlocked) unlockedLevels.push(3);
+  if (world.level4Unlocked) unlockedLevels.push(4);
+  if (world.level5Unlocked) unlockedLevels.push(5);
+  return {
+    version: 2,
+    checkpoint: { ...world.checkpoint },
+    unlockedLevels,
+    completedLevels: [...world.completedLevels],
+    puzzles: puzzleSnapshot(),
+    levelIntroSeen: { ...world.levelIntroSeen },
+    discoveredTargets: bolometer.targets
+      .filter((target) => target.discovered)
+      .map((target) => target.id),
+    collectedTokens: world.energyTokens
+      .filter((token) => token.collected)
+      .map((token) => token.id),
+    discoveredCaches: world.energyTokens
+      .filter((token) => token.hidden && token.discovered)
+      .map((token) => token.id),
+    energy: bolometer.energy,
+    health: player.health,
+  };
+}
+
+function saveGame() {
+  try {
+    localStorage.setItem(
+      "harpoon-bolometer-save",
+      JSON.stringify(createSaveData()),
+    );
+    return true;
+  } catch {
+    showMessage("SAVE FAILED // STORAGE UNAVAILABLE", 3000);
+    return false;
+  }
+}
+
+function validSaveData(data) {
+  if (
+    !isRecord(data) ||
+    data.version !== 2 ||
+    !isRecord(data.checkpoint) ||
+    !Number.isInteger(data.checkpoint.level) ||
+    data.checkpoint.level < 1 ||
+    data.checkpoint.level > 5 ||
+    !Array.isArray(data.unlockedLevels) ||
+    !Array.isArray(data.completedLevels) ||
+    !isRecord(data.puzzles) ||
+    !isRecord(data.levelIntroSeen) ||
+    !Array.isArray(data.discoveredTargets) ||
+    !Array.isArray(data.collectedTokens) ||
+    !Array.isArray(data.discoveredCaches) ||
+    !Number.isFinite(data.energy) ||
+    !Number.isFinite(data.health)
+  ) {
+    return false;
+  }
+  const puzzleArrays = {
+    sequence: ["entered", "winchNodes"],
+    advanced: ["entered", "nodes"],
+    forgotten: ["entered", "nodes"],
+    storm: ["entered", "tethers"],
+    heart: ["entered", "nodes"],
+  };
+  return Object.entries(puzzleArrays).every(([key, fields]) =>
+    isRecord(data.puzzles[key]) &&
+    fields.every((field) => Array.isArray(data.puzzles[key][field])),
+  );
+}
+
+function restorePuzzleSnapshot(saved) {
+  const ids = (value, allowed) =>
+    Array.isArray(value) ? value.filter((id) => allowed.includes(id)) : [];
+  const flag = (value) => value === true;
+  const sequence = saved.sequence;
+  puzzles.sequence.entered = ids(sequence.entered, puzzles.sequence.expected);
+  puzzles.sequence.solved = flag(sequence.solved);
+  puzzles.winchNodes = ids(sequence.winchNodes, [
+    "dock",
+    "elevator",
+    "archive",
+    "seal",
+  ]);
+  puzzles.powerRestored = flag(sequence.powerRestored);
+  puzzles.firstDoorOpen = flag(sequence.firstDoorOpen);
+  puzzles.hiddenChamberOpen = flag(sequence.hiddenChamberOpen);
+
+  const advanced = saved.advanced;
+  puzzles.advanced.entered = ids(advanced.entered, puzzles.advanced.expected);
+  puzzles.advanced.solved = flag(advanced.solved);
+  puzzles.advanced.nodes = ids(advanced.nodes, [
+    "relay-a",
+    "relay-b",
+    "relay-c",
+    "relay-d",
+  ]);
+  puzzles.advanced.powerRestored = flag(advanced.powerRestored);
+  puzzles.advanced.bulkheadOpen = flag(advanced.bulkheadOpen);
+  puzzles.advanced.chamberOpen = flag(advanced.chamberOpen);
+
+  const forgotten = saved.forgotten;
+  puzzles.forgotten.entered = ids(
+    forgotten.entered,
+    puzzles.forgotten.expectedSensors,
+  );
+  puzzles.forgotten.solved = flag(forgotten.solved);
+  puzzles.forgotten.nodes = ids(forgotten.nodes, [
+    "sluice-valve",
+    "broken-crank",
+    "bell-line",
+    "buried-relay",
+  ]);
+  puzzles.forgotten.powerRestored = flag(forgotten.powerRestored);
+  puzzles.forgotten.passageOpen = flag(forgotten.passageOpen);
+  puzzles.forgotten.chamberOpen = flag(forgotten.chamberOpen);
+
+  const storm = saved.storm;
+  puzzles.storm.entered = ids(storm.entered, puzzles.storm.expectedSensors);
+  puzzles.storm.solved = flag(storm.solved);
+  puzzles.storm.tethers = ids(storm.tethers, [
+    "storm-mooring",
+    "lightning-rod",
+    "pressure-gate",
+    "eye-relay",
+  ]);
+  puzzles.storm.shieldStable = flag(storm.shieldStable);
+  puzzles.storm.chamberOpen = flag(storm.chamberOpen);
+  puzzles.storm.exitOpen = flag(storm.exitOpen);
+  puzzles.storm.complete = flag(storm.complete);
+
+  const heart = saved.heart;
+  puzzles.heart.entered = ids(heart.entered, puzzles.heart.expectedSensors);
+  puzzles.heart.solved = flag(heart.solved);
+  puzzles.heart.nodes = ids(heart.nodes, [
+    "intake-vane",
+    "flywheel-lock",
+    "resonance-bell",
+    "heart-conduit",
+  ]);
+  puzzles.heart.machineryRestored = flag(heart.machineryRestored);
+  puzzles.heart.chamberOpen = flag(heart.chamberOpen);
+  puzzles.heart.introSeen = flag(heart.introSeen);
+  puzzles.heart.endingStarted = flag(heart.endingStarted);
+  puzzles.heart.complete = flag(heart.complete);
+}
+
+function startNewGame() {
+  world.completedLevels = [];
+  world.currentLevel = 1;
+  world.checkpoint = checkpointForLevel(1);
+  resetCollectibles();
+  resetPlayer();
+  resetTutorial();
+  saveGame();
+}
+
+function loadGame() {
+  let data;
+  try {
+    const raw = localStorage.getItem("harpoon-bolometer-save");
+    if (!raw) {
+      showMessage("NO SAVE DATA FOUND");
+      return false;
+    }
+    data = JSON.parse(raw);
+  } catch {
+    showMessage("SAVE DATA COULD NOT BE READ", 3000);
+    return false;
+  }
+
+  if (isRecord(data) && data.version === undefined && Number.isFinite(data.startedAt)) {
+    startNewGame();
+    showMessage("LEGACY SAVE MIGRATED // STARTING AT DOCK");
+    return true;
+  }
+  if (!validSaveData(data)) {
+    showMessage("SAVE DATA INVALID // START A NEW GAME", 3000);
+    return false;
+  }
+
+  restorePuzzleSnapshot(data.puzzles);
+  const unlocked = data.unlockedLevels.filter(
+    (level) => Number.isInteger(level) && level >= 1 && level <= 5,
+  );
+  world.level2Unlocked =
+    unlocked.includes(2) && puzzles.hiddenChamberOpen;
+  world.level3Unlocked =
+    world.level2Unlocked &&
+    unlocked.includes(3) &&
+    puzzles.advanced.chamberOpen;
+  world.level4Unlocked =
+    world.level3Unlocked &&
+    unlocked.includes(4) &&
+    puzzles.forgotten.chamberOpen;
+  world.level5Unlocked =
+    world.level4Unlocked && unlocked.includes(5) && puzzles.storm.complete;
+  world.completedLevels = [
+    ...new Set(
+      data.completedLevels.filter(
+        (level) => Number.isInteger(level) && level >= 1 && level <= 5,
+      ),
+    ),
+  ];
+  world.levelIntroSeen = {
+    2: data.levelIntroSeen[2] === true,
+    3: data.levelIntroSeen[3] === true,
+    4: data.levelIntroSeen[4] === true,
+  };
+
+  resetCollectibles();
+  const collected = new Set(
+    data.collectedTokens.filter((id) =>
+      world.energyTokens.some((token) => token.id === id),
+    ),
+  );
+  const discovered = new Set(data.discoveredCaches);
+  for (const token of world.energyTokens) {
+    token.collected = collected.has(token.id);
+    token.discovered = !token.hidden || discovered.has(token.id) || token.collected;
+  }
+  collectibles.count = world.energyTokens.filter((token) => token.collected).length;
+  collectibles.hiddenCount = world.energyTokens.filter(
+    (token) => token.hidden && token.collected,
+  ).length;
+  bolometer.maxEnergy =
+    100 +
+    world.energyTokens.reduce(
+      (capacity, token) =>
+        capacity +
+        (token.collected ? (token.hidden ? 15 : 4) : 0),
+      0,
+    );
+  bolometer.energy = settingValue(data.energy, bolometer.maxEnergy, 0, bolometer.maxEnergy);
+  player.sensor = 100;
+  player.sensorReady = bolometer.energy >= 18;
+  for (const target of bolometer.targets) {
+    target.discovered = data.discoveredTargets.includes(target.id);
+  }
+
+  const highestUnlocked = world.level5Unlocked
+    ? 5
+    : world.level4Unlocked
+      ? 4
+      : world.level3Unlocked
+        ? 3
+        : world.level2Unlocked
+          ? 2
+          : 1;
+  const checkpointLevel = Math.min(data.checkpoint.level, highestUnlocked);
+  world.checkpoint = checkpointForLevel(checkpointLevel);
+  world.currentLevel = checkpointLevel;
+  player.x = world.checkpoint.x;
+  player.y = world.checkpoint.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.health = settingValue(data.health, player.maxHealth, 0, player.maxHealth);
+  player.grounded = false;
+  player.ridingPlatform = null;
+  world.cameraX = Math.max(0, player.x - WIDTH * 0.36);
+  world.unknownPresence.visibleUntil = 0;
+  world.unknownPresence.afterimageUntil = 0;
+  world.unknownPresence.nextAt =
+    checkpointLevel === 4 ? performance.now() + 3200 : 0;
+  world.unknownPresence.glances = 0;
+  world.shadowThreat.state = "hidden";
+  world.shadowThreat.nextAt =
+    checkpointLevel === 5 ? performance.now() + 6000 : 0;
+  world.shadowThreat.stateUntil = 0;
+  world.shadowThreat.strikeCooldownUntil = 0;
+  world.heartSurge.state = "idle";
+  world.heartSurge.nextAt =
+    checkpointLevel === 5 ? performance.now() + 6500 : 0;
+  world.heartSurge.stateUntil = 0;
+  world.stormHazards.forEach((hazard) => {
+    hazard.cooldownUntil = 0;
+  });
+  bolometer.heat = 0;
+  bolometer.pulse = 0;
+  bolometer.lockedTarget = null;
+  bolometer.tetherState = "disconnected";
+  bolometer.tetherAnchor = null;
+  bolometer.tetherProgress = 0;
+  bolometer.tension = 0;
+  bolometer.mechanismActive = false;
+  bolometer.cableLength = 0;
+  bolometer.scanConfidence = 0;
+  bolometer.sensorReading = "AWAITING SCAN";
+  bolometer.sensorStatus = "STANDBY";
+  state.cinematic = { active: false, kind: "", pages: [], index: 0 };
+  state.lastScareZone = "";
+  resetTutorial();
+  if (checkpointLevel > 1) tutorial.active = false;
+  showMessage(`CONTINUED // CHECKPOINT ${checkpointLevel}`);
+  return true;
+}
+
+function markLevelComplete(level) {
+  if (!world.completedLevels.includes(level)) {
+    world.completedLevels.push(level);
+    saveGame();
+  }
+}
+
+function setCheckpoint(level) {
+  world.checkpoint = checkpointForLevel(level);
+  saveGame();
 }
 
 function showMessage(text, duration = 2200) {
@@ -434,8 +839,10 @@ function advanceCinematic() {
   state.cinematic.pages = [];
   if (finished === "ending") {
     puzzles.heart.complete = true;
+    markLevelComplete(5);
     showMessage("THE SKY REMEMBERS // THE WHALE'S HEART");
     playTone(220, 1.8, 0.075, "sine");
+    saveGame();
   }
 }
 
@@ -463,6 +870,7 @@ function switchScreen(screen) {
   state.fade = 1;
   state.selected = 0;
   state.hovered = -1;
+  state.rawMouse = null;
   updateAmbienceForLevel(screen === "game" ? world.currentLevel : 0);
 }
 
@@ -657,25 +1065,63 @@ function drawToggle(x, y, on) {
 
 function drawSettings() {
   drawPanel("SETTINGS", "SYSTEM CONFIGURATION");
+  drawSettingSlider("MASTER VOLUME", "volume", 198, 0, 100);
+  drawSettingSlider("MUSIC VOLUME", "musicVolume", 238, 0, 100);
+  drawSettingSlider("SOUND EFFECTS", "sfxVolume", 278, 0, 100);
+  drawSettingSlider("BRIGHTNESS", "brightness", 318, 20, 120);
+  drawSettingSlider("MOUSE SENSITIVITY", "mouseSensitivity", 358, 25, 200);
+
   context.textAlign = "left";
-  context.font = "600 14px 'Segoe UI', sans-serif";
+  context.font = "600 12px 'Segoe UI', sans-serif";
   context.fillStyle = "#bbc4c0";
-  context.fillText("MASTER VOLUME", 160, 224);
-  context.fillStyle = "#4e5955";
-  context.fillRect(390, 215, 310, 4);
-  context.fillStyle = "#aab8b1";
-  context.fillRect(390, 215, 310 * state.settings.volume / 100, 4);
-  context.fillStyle = "#dce3df";
-  context.fillRect(390 + 310 * state.settings.volume / 100 - 5, 208, 10, 18);
-  context.textAlign = "right";
-  context.fillText(`${state.settings.volume}%`, 798, 224);
-  context.textAlign = "left";
-  context.fillStyle = "#bbc4c0";
-  context.fillText("SCREEN SHAKE", 160, 290);
-  drawToggle(700, 274, state.settings.screenShake);
-  context.fillText("FULLSCREEN", 160, 356);
-  drawToggle(700, 340, state.settings.fullscreen);
+  context.fillText("SCREEN SHAKE", 160, 408);
+  drawToggle(390, 389, state.settings.screenShake);
+  context.fillText("FULLSCREEN", 520, 408);
+  drawToggle(700, 389, state.settings.fullscreen);
   drawBackButton();
+}
+
+function drawSettingSlider(label, key, y, min, max) {
+  const value = state.settings[key];
+  const ratio = (value - min) / (max - min);
+  context.textAlign = "left";
+  context.font = "600 12px 'Segoe UI', sans-serif";
+  context.fillStyle = "#bbc4c0";
+  context.fillText(label, 160, y + 9);
+  context.fillStyle = "#4e5955";
+  context.fillRect(390, y, 310, 4);
+  context.fillStyle = "#aab8b1";
+  context.fillRect(390, y, 310 * ratio, 4);
+  context.fillStyle = "#dce3df";
+  context.fillRect(390 + 310 * ratio - 5, y - 6, 10, 18);
+  context.textAlign = "right";
+  context.font = "600 12px 'Segoe UI', sans-serif";
+  context.fillText(`${value}%`, 798, y + 9);
+}
+
+function updateSettingSlider(point, persist = false) {
+  const sliders = [
+    { key: "volume", y: 198, min: 0, max: 100 },
+    { key: "musicVolume", y: 238, min: 0, max: 100 },
+    { key: "sfxVolume", y: 278, min: 0, max: 100 },
+    { key: "brightness", y: 318, min: 20, max: 120 },
+    { key: "mouseSensitivity", y: 358, min: 25, max: 200 },
+  ];
+  const slider = sliders.find(
+    (item) =>
+      point.x >= 380 &&
+      point.x <= 710 &&
+      point.y >= item.y - 9 &&
+      point.y <= item.y + 16,
+  );
+  if (!slider) return false;
+
+  const ratio = Math.max(0, Math.min(1, (point.x - 390) / 310));
+  state.settings[slider.key] = Math.round(
+    slider.min + ratio * (slider.max - slider.min),
+  );
+  if (persist) saveSettings();
+  return true;
 }
 
 function drawControls() {
@@ -813,6 +1259,7 @@ function updateEnergyTokens(dt) {
         token.discovered = true;
         playTone(330, 0.42, 0.035, "sine");
         showMessage("HIDDEN ENERGY CACHE DETECTED");
+        saveGame();
       }
     }
 
@@ -855,6 +1302,7 @@ function collectEnergyToken(token) {
   ) {
     advanceTutorial("collect", "complete");
   }
+  saveGame();
 }
 
 function resetCollectibles() {
@@ -971,6 +1419,9 @@ function updatePlayer(dt, time) {
       ]);
     }
   }
+  if (world.currentLevel > previousLevel) {
+    setCheckpoint(world.currentLevel);
+  }
   updateUnknownPresence(time);
   updateHeartSurge(dt, time);
   if (
@@ -981,8 +1432,10 @@ function updatePlayer(dt, time) {
   ) {
     puzzles.storm.complete = true;
     world.level5Unlocked = true;
+    markLevelComplete(4);
     showMessage("STORM EYE // SIGNAL SILENCED");
     playTone(390, 1.2, 0.06, "sine");
+    saveGame();
   }
   if (tutorial.active && tutorial.step === "move" && direction !== 0) {
     tutorial.moveDistance += Math.abs(player.x - previousX);
@@ -1234,7 +1687,7 @@ function updateShadowThreat(dt, time) {
       player.ridingPlatform = null;
       bolometer.energy = Math.max(0, bolometer.energy - 14);
       state.shake = Math.max(state.shake, 5);
-      showMessage("SHADOW STRIKE // DEVICE ENERGY -14");
+      if (damagePlayer(20, "SHADOW STRIKE // DEVICE ENERGY -14")) return;
       playTone(68, 0.5, 0.055, "sawtooth");
     } else if (distance > 780 || time >= threat.stateUntil) {
       threat.state = "retreating";
@@ -1250,6 +1703,17 @@ function updateShadowThreat(dt, time) {
       threat.nextAt = time + 12000 + Math.random() * 7000;
     }
   }
+}
+
+function damagePlayer(amount, message) {
+  player.health = Math.max(0, player.health - amount);
+  if (player.health === 0) {
+    resetPlayer("SUIT FAILURE // CHECKPOINT RESTORED");
+    return true;
+  }
+  showMessage(message);
+  saveGame();
+  return false;
 }
 
 function stormHazardState(hazard, time) {
@@ -1277,7 +1741,7 @@ function checkStormHazards(time) {
     player.ridingPlatform = null;
     bolometer.energy = Math.max(0, bolometer.energy - 24);
     state.shake = Math.max(state.shake, 7);
-    showMessage("ARC SURGE // DEVICE ENERGY LOST");
+    if (damagePlayer(18, "ARC SURGE // DEVICE ENERGY LOST")) break;
     playTone(96, 0.42, 0.045, "square");
     break;
   }
@@ -1313,23 +1777,16 @@ function overlap(a, b) {
     a.y + a.h > b.y;
 }
 
-function resetPlayer() {
-  const checkpointLevel = world.currentLevel;
+function resetPlayer(message = "RETURNED TO CHECKPOINT") {
+  const checkpointLevel = world.checkpoint.level || world.currentLevel;
+  world.currentLevel = checkpointLevel;
   state.nextFootstepAt = 0;
-  player.x =
-    checkpointLevel === 5
-      ? world.level5Start + 35
-      : checkpointLevel === 4
-      ? world.level4Start + 35
-      : checkpointLevel === 3
-        ? world.level3Start + 35
-        : checkpointLevel === 2
-          ? world.level2Start + 35
-          : 170;
-  player.y = 386;
+  player.x = world.checkpoint.x;
+  player.y = world.checkpoint.y;
   player.vx = 0;
   player.vy = 0;
   player.ridingPlatform = null;
+  player.health = player.maxHealth;
   bolometer.energy = bolometer.maxEnergy;
   bolometer.heat = 0;
   bolometer.pulse = 0;
@@ -1416,7 +1873,8 @@ function resetPlayer() {
     world.heartSurge.stateUntil = 0;
   }
   world.cameraX = Math.max(0, player.x - WIDTH * 0.38);
-  showMessage("RETURNED TO CHECKPOINT");
+  showMessage(message);
+  saveGame();
 }
 
 function jump() {
@@ -1478,6 +1936,7 @@ function activateSensor() {
   }
   playTone(220, 0.15, 0.06, "sine");
   playTone(110, 0.65, 0.045, "triangle", 0.12);
+  saveGame();
 }
 
 function resetDevice() {
@@ -1569,6 +2028,12 @@ function startAmbience() {
   const master = audio.createGain();
   master.gain.value = state.settings.volume / 100 * 0.055;
   master.connect(audio.destination);
+  const musicBus = audio.createGain();
+  musicBus.gain.value = state.settings.musicVolume / 100;
+  musicBus.connect(master);
+  const sfxBus = audio.createGain();
+  sfxBus.gain.value = state.settings.sfxVolume / 100;
+  sfxBus.connect(master);
 
   const low = audio.createOscillator();
   const lowGain = audio.createGain();
@@ -1576,7 +2041,7 @@ function startAmbience() {
   low.frequency.value = 43;
   lowGain.gain.value = 0.42;
   low.connect(lowGain);
-  lowGain.connect(master);
+  lowGain.connect(musicBus);
   low.start();
 
   const rotor = audio.createOscillator();
@@ -1589,7 +2054,7 @@ function startAmbience() {
   rotorGain.gain.value = 0.08;
   rotor.connect(rotorFilter);
   rotorFilter.connect(rotorGain);
-  rotorGain.connect(master);
+  rotorGain.connect(musicBus);
   rotor.start();
 
   const noiseBuffer = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
@@ -1608,7 +2073,7 @@ function startAmbience() {
   windGain.gain.value = 0.0001;
   windSource.connect(windFilter);
   windFilter.connect(windGain);
-  windGain.connect(master);
+  windGain.connect(musicBus);
   windSource.start();
 
   const levelDrone = audio.createOscillator();
@@ -1617,11 +2082,13 @@ function startAmbience() {
   levelDrone.frequency.value = 72;
   levelDroneGain.gain.value = 0.0001;
   levelDrone.connect(levelDroneGain);
-  levelDroneGain.connect(master);
+  levelDroneGain.connect(musicBus);
   levelDrone.start();
 
   state.audioContext = audio;
-  state.ambienceGain = master;
+  state.masterGain = master;
+  state.ambienceGain = musicBus;
+  state.sfxGain = sfxBus;
   state.noiseBuffer = noiseBuffer;
   state.ambienceNodes = {
     rotorGain,
@@ -1636,8 +2103,16 @@ function startAmbience() {
   updateWindAudio(performance.now(), true);
 }
 
-function playTone(frequency, duration, volume = 0.08, type = "sine", delay = 0) {
-  if (!state.audioContext) return;
+function playTone(
+  frequency,
+  duration,
+  volume = 0.08,
+  type = "sine",
+  delay = 0,
+  bus = "sfx",
+) {
+  const destination = bus === "music" ? state.ambienceGain : state.sfxGain;
+  if (!state.audioContext || !destination) return;
   const audio = state.audioContext;
   const start = audio.currentTime + delay;
   const oscillator = audio.createOscillator();
@@ -1656,13 +2131,20 @@ function playTone(frequency, duration, volume = 0.08, type = "sine", delay = 0) 
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   oscillator.connect(filter);
   filter.connect(gain);
-  gain.connect(state.ambienceGain);
+  gain.connect(destination);
   oscillator.start(start);
   oscillator.stop(start + duration + 0.05);
 }
 
-function playNoiseBurst(duration, volume, frequency, filterType = "bandpass") {
-  if (!state.audioContext || !state.noiseBuffer) return;
+function playNoiseBurst(
+  duration,
+  volume,
+  frequency,
+  filterType = "bandpass",
+  bus = "sfx",
+) {
+  const destination = bus === "music" ? state.ambienceGain : state.sfxGain;
+  if (!state.audioContext || !state.noiseBuffer || !destination) return;
   const audio = state.audioContext;
   const start = audio.currentTime;
   const source = audio.createBufferSource();
@@ -1677,7 +2159,7 @@ function playNoiseBurst(duration, volume, frequency, filterType = "bandpass") {
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(state.ambienceGain);
+  gain.connect(destination);
   source.start(start, Math.random() * Math.max(0, state.noiseBuffer.duration - duration));
   source.stop(start + duration + 0.02);
 }
@@ -1760,33 +2242,46 @@ function playDistantSound(time) {
   if (!state.ambienceStarted || time < state.nextDistantSound) return;
   const roll = Math.random();
   if (world.currentLevel === 4) {
-    playNoiseBurst(1.8, 0.035, 380, "lowpass");
-    playTone(48 + Math.random() * 12, 2.5, 0.035, "triangle", 0.12);
+    playNoiseBurst(1.8, 0.035, 380, "lowpass", "music");
+    playTone(48 + Math.random() * 12, 2.5, 0.035, "triangle", 0.12, "music");
   } else if (world.currentLevel === 5) {
-    playTone(31, 3.2, 0.045, "sine");
-    playTone(62, 1.1, 0.026, "triangle", 0.48);
-    playNoiseBurst(0.9, 0.025, 220, "lowpass");
+    playTone(31, 3.2, 0.045, "sine", 0, "music");
+    playTone(62, 1.1, 0.026, "triangle", 0.48, "music");
+    playNoiseBurst(0.9, 0.025, 220, "lowpass", "music");
   } else if (world.currentLevel === 3) {
-    playTone(63, 1.6, 0.025, "sawtooth");
-    playNoiseBurst(0.4, 0.018, 880);
+    playTone(63, 1.6, 0.025, "sawtooth", 0, "music");
+    playNoiseBurst(0.4, 0.018, 880, "bandpass", "music");
   } else if (roll < 0.45) {
-    playTone(74, 2.8, 0.045, "triangle");
+    playTone(74, 2.8, 0.045, "triangle", 0, "music");
   } else if (roll < 0.75) {
-    playTone(118, 1.1, 0.025, "sawtooth");
-    playTone(92, 1.7, 0.018, "sine", 0.18);
+    playTone(118, 1.1, 0.025, "sawtooth", 0, "music");
+    playTone(92, 1.7, 0.018, "sine", 0.18, "music");
   } else {
-    playTone(42, 3.5, 0.04, "sine");
+    playTone(42, 3.5, 0.04, "sine", 0, "music");
   }
   state.nextDistantSound = time + 9000 + Math.random() * 14000;
 }
 
 function setAmbienceVolume() {
-  if (!state.audioContext || !state.ambienceGain) return;
-  state.ambienceGain.gain.setTargetAtTime(
-    state.settings.volume / 100 * 0.055,
-    state.audioContext.currentTime,
-    0.08,
-  );
+  if (!state.audioContext) return;
+  const now = state.audioContext.currentTime;
+  if (state.masterGain) {
+    state.masterGain.gain.setTargetAtTime(
+      state.settings.volume / 100 * 0.055,
+      now,
+      0.08,
+    );
+  }
+  if (state.ambienceGain) {
+    state.ambienceGain.gain.setTargetAtTime(
+      state.settings.musicVolume / 100,
+      now,
+      0.08,
+    );
+  }
+  if (state.sfxGain) {
+    state.sfxGain.gain.setTargetAtTime(state.settings.sfxVolume / 100, now, 0.08);
+  }
 }
 
 function drawEnvironmentWhales(time) {
@@ -3190,6 +3685,7 @@ function evaluatePuzzleProgress() {
     puzzles.sequence.solved &&
     puzzles.winchNodes.length >= 4;
   world.level2Unlocked = puzzles.hiddenChamberOpen;
+  if (puzzles.hiddenChamberOpen) markLevelComplete(1);
   if (!hadHiddenChamber && puzzles.hiddenChamberOpen) return announceDoorMechanism("HIDDEN CHAMBER UNSEALED");
   if (!hadFirstDoor && puzzles.firstDoorOpen) return announceDoorMechanism("MECHANICAL DOOR UNLOCKED");
   if (!hadPower && puzzles.powerRestored) return announceDoorMechanism("DOCK POWER RESTORED");
@@ -3208,6 +3704,7 @@ function evaluateAdvancedProgress() {
     advanced.solved &&
     advanced.nodes.length >= 4;
   world.level3Unlocked = advanced.chamberOpen;
+  if (advanced.chamberOpen) markLevelComplete(2);
   if (!hadChamber && advanced.chamberOpen) return announceDoorMechanism("LEVEL 2 CHAMBER OPEN");
   if (!hadBulkhead && advanced.bulkheadOpen) return announceDoorMechanism("RELAY BULKHEAD OPEN");
   if (!hadPower && advanced.powerRestored) return announceDoorMechanism("LEVEL 2 POWER RESTORED");
@@ -3226,6 +3723,7 @@ function evaluateForgottenProgress() {
   forgotten.chamberOpen =
     forgotten.passageOpen && forgotten.nodes.includes("buried-relay");
   world.level4Unlocked = forgotten.chamberOpen;
+  if (forgotten.chamberOpen) markLevelComplete(3);
   if (!hadChamber && forgotten.chamberOpen) return announceDoorMechanism("LAST WATCH ROOM OPEN");
   if (!hadPassage && forgotten.passageOpen) return announceDoorMechanism("HIDDEN PASSAGE REVEALED");
   if (!hadPower && forgotten.powerRestored) return announceDoorMechanism("FORGOTTEN MACHINERY POWERED");
@@ -4019,6 +4517,137 @@ function drawPuzzleHud() {
   context.restore();
 }
 
+function getObjectiveStatus() {
+  const sequence = puzzles.sequence;
+  const advanced = puzzles.advanced;
+  const forgotten = puzzles.forgotten;
+  const storm = puzzles.storm;
+  const heart = puzzles.heart;
+  if (world.currentLevel === 1) {
+    if (!sequence.solved) {
+      return {
+        title: "STARTER ROUTE",
+        objective: "SCAN THERMAL ORDER",
+        progress: sequence.entered.length / sequence.expected.length,
+      };
+    }
+    if (puzzles.winchNodes.length < 4) {
+      return {
+        title: "STARTER ROUTE",
+        objective: "LINK WINCH NODES",
+        progress: 0.35 + puzzles.winchNodes.length / 4 * 0.65,
+      };
+    }
+    return { title: "STARTER ROUTE", objective: "CHAMBER UNSEALED", progress: 1 };
+  }
+  if (world.currentLevel === 2) {
+    if (!advanced.solved) {
+      return {
+        title: "MULTI-NODE DOCK",
+        objective: "SCAN THREE HEAT RETURNS",
+        progress: advanced.entered.length / advanced.expected.length * 0.4,
+      };
+    }
+    if (advanced.nodes.length < 4) {
+      return {
+        title: "MULTI-NODE DOCK",
+        objective: "CONNECT FOUR RELAYS",
+        progress: 0.4 + advanced.nodes.length / 4 * 0.6,
+      };
+    }
+    return { title: "MULTI-NODE DOCK", objective: "CHAMBER OPEN", progress: 1 };
+  }
+  if (world.currentLevel === 3) {
+    if (!forgotten.solved) {
+      return {
+        title: "THE FORGOTTEN DOCK",
+        objective: "TRACE FOUR HEAT ECHOES",
+        progress: forgotten.entered.length / forgotten.expectedSensors.length * 0.45,
+      };
+    }
+    if (!forgotten.chamberOpen) {
+      return {
+        title: "THE FORGOTTEN DOCK",
+        objective: "RESTORE THE BURIED RELAY",
+        progress: 0.45 + forgotten.nodes.length / 4 * 0.55,
+      };
+    }
+    return { title: "THE FORGOTTEN DOCK", objective: "LAST WATCH ROOM OPEN", progress: 1 };
+  }
+  if (world.currentLevel === 4) {
+    if (!storm.solved) {
+      return {
+        title: "STORM CHAMBER",
+        objective: "SCAN FOUR STORM RETURNS",
+        progress: storm.entered.length / storm.expectedSensors.length * 0.45,
+      };
+    }
+    if (!storm.exitOpen) {
+      return {
+        title: "STORM CHAMBER",
+        objective: "STABILIZE THE TETHER EYE",
+        progress: 0.45 + storm.tethers.length / 4 * 0.55,
+      };
+    }
+    return { title: "STORM CHAMBER", objective: "REACH THE STORM EXIT", progress: 1 };
+  }
+  if (!heart.solved) {
+    return {
+      title: "THE WHALE'S HEART",
+      objective: "TRACE THE CENTRAL HEAT",
+      progress: heart.entered.length / heart.expectedSensors.length * 0.4,
+    };
+  }
+  if (!heart.machineryRestored) {
+    return {
+      title: "THE WHALE'S HEART",
+      objective: "RESTORE FOUR ANCIENT NODES",
+      progress: 0.4 + heart.nodes.length / 4 * 0.5,
+    };
+  }
+  if (!heart.complete) {
+    return {
+      title: "THE WHALE'S HEART",
+      objective: "ENTER THE FINAL CHAMBER",
+      progress: 0.9,
+    };
+  }
+  return { title: "THE WHALE'S HEART", objective: "ARCHIVE MEMORY COMPLETE", progress: 1 };
+}
+
+function drawObjectiveHud() {
+  const objective = getObjectiveStatus();
+  const completed = world.completedLevels.length;
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.88)";
+  context.fillRect(710, 100, 226, 90);
+  context.strokeStyle = "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(710.5, 100.5, 225, 89);
+  context.textAlign = "left";
+  context.fillStyle = "#87958f";
+  context.font = "600 9px 'Segoe UI', sans-serif";
+  context.fillText("CURRENT OBJECTIVE", 726, 118);
+  context.fillStyle = "#bac6c0";
+  context.font = "700 9px 'Segoe UI', sans-serif";
+  context.fillText(
+    `LEVEL ${world.currentLevel} // ${objective.title}`,
+    726,
+    135,
+    194,
+  );
+  context.fillStyle = "#d0d8d4";
+  context.font = "600 9px 'Segoe UI', sans-serif";
+  context.fillText(objective.objective, 726, 152, 194);
+  context.fillStyle = "#303936";
+  context.fillRect(726, 163, 194, 5);
+  context.fillStyle = "#a9bbb3";
+  context.fillRect(726, 163, 194 * Math.max(0, Math.min(1, objective.progress)), 5);
+  context.fillStyle = "#68766f";
+  context.font = "600 8px 'Segoe UI', sans-serif";
+  context.fillText(`CAMPAIGN // ${completed}/5 LEVELS COMPLETE`, 726, 182);
+  context.restore();
+}
+
 function drawWorldHud(time) {
   drawWindIndicator(time);
   drawTokenCounter();
@@ -4028,31 +4657,48 @@ function drawWorldHud(time) {
   context.strokeStyle = "rgba(157, 172, 164, 0.16)";
   context.strokeRect(24.5, 24.5, 235, 65);
   context.fillStyle = "#87958f";
-  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.font = "600 9px 'Segoe UI', sans-serif";
   context.textAlign = "left";
-  context.fillText("BOLOMETER // ENERGY", 42, 47);
+  context.fillText("SUIT INTEGRITY", 42, 42);
+  context.fillText("BOLOMETER ENERGY", 42, 73);
 
   context.fillStyle = "#303936";
-  context.fillRect(42, 58, 176, 5);
+  context.fillRect(42, 48, 176, 5);
+  context.fillStyle =
+    player.health > 35 ? "#a9bbb3" : player.health > 15 ? "#baaF9b" : "#c27f76";
+  context.fillRect(
+    42,
+    48,
+    176 * player.health / player.maxHealth,
+    5,
+  );
+  context.fillStyle = "#303936";
+  context.fillRect(42, 79, 176, 5);
   context.fillStyle = bolometer.energy > 18 ? "#a9bbb3" : "#7c625d";
   context.fillRect(
     42,
-    58,
+    79,
     176 * bolometer.energy / bolometer.maxEnergy,
     5,
   );
   context.fillStyle = "#9aa8a2";
   context.textAlign = "right";
-  context.font = "700 9px 'Segoe UI', sans-serif";
+  context.font = "700 8px 'Segoe UI', sans-serif";
+  context.fillText(
+    `${Math.ceil(player.health)}/${player.maxHealth}`,
+    218,
+    42,
+  );
   context.fillText(
     `${Math.round(bolometer.energy)}/${bolometer.maxEnergy}`,
     218,
-    47,
+    73,
   );
   context.restore();
 
   drawHeatIndicator();
   drawPuzzleHud();
+  drawObjectiveHud();
   drawTutorial(time);
 
   context.save();
@@ -4171,15 +4817,10 @@ function activateMainItem(index) {
   const action = mainItems[index].action;
   state.clickPulse = 1;
   if (action === "new") {
-    localStorage.setItem("harpoon-bolometer-save", JSON.stringify({ startedAt: Date.now(), chapter: 1 }));
-    resetCollectibles();
-    world.currentLevel = 1;
-    resetPlayer();
-    resetTutorial();
+    startNewGame();
     switchScreen("game");
   } else if (action === "continue") {
-    if (!hasSave()) showMessage("NO SAVE DATA FOUND");
-    else switchScreen("game");
+    if (loadGame()) switchScreen("game");
   } else if (action === "settings") switchScreen("settings");
   else if (action === "controls") switchScreen("controls");
   else if (action === "credits") switchScreen("credits");
@@ -4187,6 +4828,7 @@ function activateMainItem(index) {
 }
 
 function goBack() {
+  if (state.screen === "game") saveGame();
   state.cinematic.active = false;
   if (world.currentLevel === 5) {
     world.shadowThreat.state = "hidden";
@@ -4233,11 +4875,47 @@ function draw(time) {
     context.fillRect(0, 0, WIDTH, HEIGHT);
     context.restore();
   }
+  const brightness = state.settings.brightness;
+  if (brightness < 100) {
+    context.save();
+    context.fillStyle = `rgba(0, 0, 0, ${(100 - brightness) / 100 * 0.72})`;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.restore();
+  } else if (brightness > 100) {
+    context.save();
+    context.fillStyle = `rgba(255, 255, 255, ${(brightness - 100) / 100 * 0.3})`;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.restore();
+  }
   requestAnimationFrame(draw);
 }
 
 canvas.addEventListener("mousemove", (event) => {
-  state.mouse = getScalePoint(event);
+  const point = getScalePoint(event);
+  if (state.screen === "game") {
+    if (state.rawMouse) {
+      const sensitivity = state.settings.mouseSensitivity / 100;
+      state.mouse = {
+        x: Math.max(
+          0,
+          Math.min(WIDTH, state.mouse.x + (point.x - state.rawMouse.x) * sensitivity),
+        ),
+        y: Math.max(
+          0,
+          Math.min(HEIGHT, state.mouse.y + (point.y - state.rawMouse.y) * sensitivity),
+        ),
+      };
+    } else {
+      state.mouse = point;
+    }
+    state.rawMouse = point;
+  } else {
+    state.mouse = point;
+    state.rawMouse = point;
+  }
+  if (state.screen === "settings" && state.draggingSetting) {
+    updateSettingSlider(point);
+  }
   state.hovered = -1;
   if (
     state.screen === "game" &&
@@ -4259,6 +4937,7 @@ canvas.addEventListener("mousemove", (event) => {
 
 canvas.addEventListener("mouseleave", () => {
   state.mouse = { x: -100, y: -100 };
+  state.rawMouse = null;
   state.hovered = -1;
 });
 
@@ -4279,22 +4958,23 @@ canvas.addEventListener("click", (event) => {
     return;
   }
   if (state.screen === "settings") {
-    if (pointInRect(point, { x: 390, y: 205, w: 310, h: 26 })) {
-      state.settings.volume = Math.round(Math.max(0, Math.min(100, (point.x - 390) / 310 * 100)));
-      saveSettings();
-    }
-    if (pointInRect(point, { x: 700, y: 274, w: 66, h: 26 })) {
+    if (updateSettingSlider(point, true)) return;
+    if (pointInRect(point, { x: 390, y: 389, w: 66, h: 26 })) {
       state.settings.screenShake = !state.settings.screenShake;
       saveSettings();
     }
-    if (pointInRect(point, { x: 700, y: 340, w: 66, h: 26 })) {
-      state.settings.fullscreen = !state.settings.fullscreen;
-      if (state.settings.fullscreen && document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      } else if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+    if (pointInRect(point, { x: 700, y: 389, w: 66, h: 26 })) {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {
+          showMessage("COULD NOT EXIT FULLSCREEN");
+        });
+      } else if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {
+          showMessage("FULLSCREEN UNAVAILABLE");
+        });
+      } else {
+        showMessage("FULLSCREEN UNAVAILABLE");
       }
-      saveSettings();
     }
   }
   if (pointInRect(point, { x: 112, y: 421, w: 156, h: 40 })) goBack();
@@ -4305,11 +4985,31 @@ canvas.addEventListener("contextmenu", (event) => {
 });
 
 canvas.addEventListener("mousedown", (event) => {
+  if (state.screen === "settings" && event.button === 0) {
+    const point = getScalePoint(event);
+    if (updateSettingSlider(point)) {
+      state.draggingSetting = "slider";
+      event.preventDefault();
+      return;
+    }
+  }
   if (state.screen === "game" && !state.cinematic.active && event.button === 2) {
     event.preventDefault();
     startAmbience();
     shootTether();
   }
+});
+
+window.addEventListener("mouseup", () => {
+  if (state.draggingSetting) {
+    state.draggingSetting = "";
+    saveSettings();
+  }
+});
+
+document.addEventListener("fullscreenchange", () => {
+  state.settings.fullscreen = Boolean(document.fullscreenElement);
+  saveSettings();
 });
 
 window.addEventListener("keydown", (event) => {
@@ -4349,6 +5049,7 @@ window.addEventListener("keydown", (event) => {
         playWinchSound(
           bolometer.mechanismActive ? "engage" : "release",
         );
+        saveGame();
       } else if (Math.abs(player.x - 1700) < 72) {
         showMessage("ARCHIVE NODE READ");
       } else {
