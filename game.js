@@ -15,6 +15,11 @@ const state = {
   shake: 0,
   fade: 1,
   clickPulse: 0,
+  audioContext: null,
+  ambienceStarted: false,
+  ambienceGain: null,
+  nextDistantSound: 0,
+  lastScareZone: "",
   settings: {
     volume: 65,
     screenShake: true,
@@ -82,6 +87,7 @@ function loadSettings() {
 
 function saveSettings() {
   localStorage.setItem("harpoon-bolometer-settings", JSON.stringify(state.settings));
+  setAmbienceVolume();
 }
 
 function hasSave() {
@@ -475,16 +481,108 @@ function activateSensor() {
     showMessage("DEVICE CHARGING");
     return;
   }
+  startAmbience();
   player.sensor = 100;
   player.sensorReady = false;
   state.shake = 5;
   showMessage("SONAR PULSE SENT");
+  playTone(220, 0.15, 0.06, "sine");
+  playTone(110, 0.65, 0.045, "triangle", 0.12);
 }
 
 function resetDevice() {
+  startAmbience();
   player.sensor = 100;
   player.sensorReady = true;
   showMessage("DEVICE RESET");
+  playTone(160, 0.3, 0.025, "square");
+}
+
+function startAmbience() {
+  if (state.ambienceStarted) return;
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext) return;
+
+  const audio = new AudioContext();
+  if (audio.state === "suspended") audio.resume().catch(() => {});
+  const master = audio.createGain();
+  master.gain.value = state.settings.volume / 100 * 0.055;
+  master.connect(audio.destination);
+
+  const low = audio.createOscillator();
+  const lowGain = audio.createGain();
+  low.type = "sine";
+  low.frequency.value = 43;
+  lowGain.gain.value = 0.42;
+  low.connect(lowGain);
+  lowGain.connect(master);
+  low.start();
+
+  const rotor = audio.createOscillator();
+  const rotorGain = audio.createGain();
+  const rotorFilter = audio.createBiquadFilter();
+  rotor.type = "sawtooth";
+  rotor.frequency.value = 57;
+  rotorFilter.type = "lowpass";
+  rotorFilter.frequency.value = 150;
+  rotorGain.gain.value = 0.08;
+  rotor.connect(rotorFilter);
+  rotorFilter.connect(rotorGain);
+  rotorGain.connect(master);
+  rotor.start();
+
+  state.audioContext = audio;
+  state.ambienceGain = master;
+  state.ambienceStarted = true;
+  state.nextDistantSound = performance.now() + 8000;
+}
+
+function playTone(frequency, duration, volume = 0.08, type = "sine", delay = 0) {
+  if (!state.audioContext) return;
+  const audio = state.audioContext;
+  const start = audio.currentTime + delay;
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+  const filter = audio.createBiquadFilter();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, start);
+  oscillator.frequency.exponentialRampToValueAtTime(
+    Math.max(20, frequency * 0.72),
+    start + duration,
+  );
+  filter.type = "lowpass";
+  filter.frequency.value = 520;
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(filter);
+  filter.connect(gain);
+  gain.connect(state.ambienceGain);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.05);
+}
+
+function playDistantSound(time) {
+  if (!state.ambienceStarted || time < state.nextDistantSound) return;
+  const roll = Math.random();
+  if (roll < 0.45) {
+    playTone(74, 2.8, 0.045, "triangle");
+  } else if (roll < 0.75) {
+    playTone(118, 1.1, 0.025, "sawtooth");
+    playTone(92, 1.7, 0.018, "sine", 0.18);
+  } else {
+    playTone(42, 3.5, 0.04, "sine");
+  }
+  state.nextDistantSound = time + 9000 + Math.random() * 14000;
+}
+
+function setAmbienceVolume() {
+  if (!state.audioContext || !state.ambienceGain) return;
+  state.ambienceGain.gain.setTargetAtTime(
+    state.settings.volume / 100 * 0.055,
+    state.audioContext.currentTime,
+    0.08,
+  );
 }
 
 function drawEnvironmentWhales(time) {
@@ -647,6 +745,100 @@ function drawSteam(time) {
   context.restore();
 }
 
+function industrialLightLevel(time, index) {
+  const cycle = time * 0.001 + index * 2.37;
+  const fault = Math.sin(cycle * 8.7) > 0.82 ||
+    (cycle % 13 > 12.72 && cycle % 13 < 12.93);
+  return fault ? 0.08 : 0.68 + Math.sin(cycle * 1.7) * 0.09;
+}
+
+function drawIndustrialLights(time) {
+  context.save();
+  for (let i = 0; i < 5; i++) {
+    const x = 170 + i * 500 - world.cameraX;
+    const y = 170 + (i % 2) * 46;
+    const level = industrialLightLevel(time, i);
+    context.fillStyle = `rgba(173, 191, 182, ${0.32 * level})`;
+    context.fillRect(x - 18, y - 3, 36, 5);
+
+    const glow = context.createRadialGradient(x, y + 3, 2, x, y + 3, 150);
+    glow.addColorStop(0, `rgba(166, 188, 177, ${0.19 * level})`);
+    glow.addColorStop(1, "rgba(166, 188, 177, 0)");
+    context.fillStyle = glow;
+    context.fillRect(x - 150, y - 150, 300, 300);
+  }
+  context.restore();
+}
+
+function drawMysteriousSilhouette(time) {
+  context.save();
+  const cycle = ((time * 0.006) % 2100) - 300;
+  const x = 840 - world.cameraX * 0.52 + cycle * 0.18;
+  const y = 308 + Math.sin(time * 0.0004) * 5;
+  context.translate(x, y);
+  context.globalAlpha = 0.055;
+  context.fillStyle = "#020303";
+  context.beginPath();
+  context.ellipse(0, -30, 11, 13, 0, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.moveTo(-12, -17);
+  context.quadraticCurveTo(-25, 38, -18, 90);
+  context.lineTo(18, 90);
+  context.quadraticCurveTo(25, 38, 12, -17);
+  context.closePath();
+  context.fill();
+  context.restore();
+
+  context.save();
+  context.translate(2070 - world.cameraX * 0.7, 340);
+  context.globalAlpha = 0.08;
+  context.fillStyle = "#020303";
+  context.beginPath();
+  context.moveTo(-42, 70);
+  context.quadraticCurveTo(-42, 5, -18, -28);
+  context.quadraticCurveTo(0, -70, 18, -28);
+  context.quadraticCurveTo(42, 5, 42, 70);
+  context.fill();
+  context.restore();
+}
+
+function drawDeepFog(time) {
+  context.save();
+  for (let i = 0; i < 7; i++) {
+    const x = ((time * (0.009 + i * 0.001) + i * 210) % 1180) - 110;
+    const y = 315 + (i * 29) % 150 + Math.sin(time * 0.0005 + i) * 10;
+    context.globalAlpha = 0.018 + (i % 3) * 0.006;
+    context.fillStyle = "#b1bdb7";
+    context.beginPath();
+    context.ellipse(x, y, 130 + i * 8, 18 + i % 2 * 8, 0, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.restore();
+}
+
+function drawChamberVisibility(time) {
+  const screenX = player.x - world.cameraX + player.w * 0.5;
+  const screenY = player.y + player.h * 0.45;
+  const movementPulse = 0.92 + Math.sin(time * 0.003) * 0.025;
+
+  context.save();
+  context.fillStyle = "rgba(0, 2, 2, 0.58)";
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+  context.globalCompositeOperation = "destination-out";
+
+  const radius = 122 * movementPulse;
+  const lamp = context.createRadialGradient(screenX, screenY, 12, screenX, screenY, radius);
+  lamp.addColorStop(0, "rgba(0, 0, 0, 0.98)");
+  lamp.addColorStop(0.55, "rgba(0, 0, 0, 0.72)");
+  lamp.addColorStop(1, "rgba(0, 0, 0, 0)");
+  context.fillStyle = lamp;
+  context.beginPath();
+  context.arc(screenX, screenY, radius, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+}
+
 function drawWorld(time) {
   const sky = context.createLinearGradient(0, 0, 0, HEIGHT);
   sky.addColorStop(0, "#101718");
@@ -657,6 +849,9 @@ function drawWorld(time) {
 
   drawEnvironmentWhales(time);
   drawMovingClouds(time);
+  drawDeepFog(time);
+  drawMysteriousSilhouette(time);
+  drawIndustrialLights(time);
 
   context.save();
   context.translate(-world.cameraX * 0.28, 0);
@@ -738,6 +933,14 @@ function drawWorld(time) {
   light.addColorStop(1, "rgba(170, 191, 180, 0)");
   context.fillStyle = light;
   context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  drawChamberVisibility(time);
+
+  const flicker = Math.sin(time * 0.011);
+  if (flicker > 0.996 || (time % 17000 > 16880 && time % 17000 < 16910)) {
+    context.fillStyle = "rgba(191, 205, 197, 0.12)";
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+  }
 
   drawWorldHud(time);
 }
@@ -867,6 +1070,7 @@ function drawMessage() {
 }
 
 function activateMainItem(index) {
+  startAmbience();
   const action = mainItems[index].action;
   state.clickPulse = 1;
   if (action === "new") {
@@ -891,6 +1095,7 @@ function draw(time) {
   const dt = Math.min(0.033, (time - lastTime) / 1000);
   lastTime = time;
   if (state.screen === "game") updatePlayer(dt);
+  playDistantSound(time);
   state.fade = Math.max(0, state.fade - dt * 3.2);
   state.clickPulse = Math.max(0, state.clickPulse - dt * 3.5);
 
