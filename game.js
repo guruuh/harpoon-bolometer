@@ -13,6 +13,8 @@ const state = {
   message: "",
   messageUntil: 0,
   shake: 0,
+  fade: 1,
+  clickPulse: 0,
   settings: {
     volume: 65,
     screenShake: true,
@@ -20,6 +22,7 @@ const state = {
   },
 };
 
+const keys = new Set();
 const mainItems = [
   { label: "NEW GAME", action: "new" },
   { label: "CONTINUE", action: "continue" },
@@ -28,6 +31,37 @@ const mainItems = [
   { label: "CREDITS", action: "credits" },
   { label: "EXIT", action: "exit" },
 ];
+
+const player = {
+  x: 170,
+  y: 386,
+  w: 32,
+  h: 54,
+  vx: 0,
+  vy: 0,
+  grounded: false,
+  facing: 1,
+  step: 0,
+  sensor: 100,
+  sensorReady: true,
+};
+
+const world = {
+  width: 2600,
+  height: HEIGHT,
+  cameraX: 0,
+  platforms: [
+    { x: 0, y: 440, w: 760, h: 100 },
+    { x: 820, y: 440, w: 520, h: 100 },
+    { x: 1410, y: 440, w: 420, h: 100 },
+    { x: 1900, y: 440, w: 700, h: 100 },
+    { x: 410, y: 348, w: 180, h: 18 },
+    { x: 980, y: 330, w: 210, h: 18 },
+    { x: 1528, y: 350, w: 220, h: 18 },
+  ],
+};
+
+let lastTime = performance.now();
 
 function loadSettings() {
   try {
@@ -44,10 +78,7 @@ function loadSettings() {
 }
 
 function saveSettings() {
-  localStorage.setItem(
-    "harpoon-bolometer-settings",
-    JSON.stringify(state.settings),
-  );
+  localStorage.setItem("harpoon-bolometer-settings", JSON.stringify(state.settings));
 }
 
 function hasSave() {
@@ -76,101 +107,143 @@ function menuRect(index) {
 }
 
 function pointInRect(point, rect) {
-  return (
-    point.x >= rect.x &&
+  return point.x >= rect.x &&
     point.x <= rect.x + rect.w &&
     point.y >= rect.y &&
-    point.y <= rect.y + rect.h
-  );
+    point.y <= rect.y + rect.h;
+}
+
+function switchScreen(screen) {
+  state.screen = screen;
+  state.fade = 1;
+  state.selected = 0;
+  state.hovered = -1;
+}
+
+function drawCloud(time, x, y, scale, alpha) {
+  context.save();
+  context.translate(x, y);
+  context.scale(scale, scale);
+  context.fillStyle = `rgba(116, 130, 124, ${alpha})`;
+  context.beginPath();
+  context.arc(-80, 8, 34, 0, Math.PI * 2);
+  context.arc(-48, -12, 50, 0, Math.PI * 2);
+  context.arc(-4, -20, 62, 0, Math.PI * 2);
+  context.arc(48, -5, 48, 0, Math.PI * 2);
+  context.arc(84, 12, 32, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
 }
 
 function drawBackground(time) {
-  context.fillStyle = "#080b0c";
+  const sky = context.createLinearGradient(0, 0, 0, HEIGHT);
+  sky.addColorStop(0, "#111719");
+  sky.addColorStop(0.65, "#090d0e");
+  sky.addColorStop(1, "#050707");
+  context.fillStyle = sky;
   context.fillRect(0, 0, WIDTH, HEIGHT);
 
-  const vignette = context.createRadialGradient(
-    650,
-    280,
-    40,
-    650,
-    280,
-    610,
-  );
-  vignette.addColorStop(0, "rgba(63, 75, 71, 0.16)");
-  vignette.addColorStop(0.55, "rgba(20, 25, 24, 0.08)");
-  vignette.addColorStop(1, "rgba(0, 0, 0, 0.94)");
+  const cloudOffset = (time * 0.004) % 1200;
+  drawCloud(time, 620 - cloudOffset * 0.12, 64, 1.25, 0.09);
+  drawCloud(time, 950 - cloudOffset * 0.08, 118, 1.0, 0.055);
+  drawCloud(time, 210 - cloudOffset * 0.05, 180, 1.35, 0.045);
+
+  const light = context.createRadialGradient(690, 230, 20, 690, 230, 380);
+  light.addColorStop(0, "rgba(128, 146, 138, 0.13)");
+  light.addColorStop(0.45, "rgba(62, 74, 69, 0.055)");
+  light.addColorStop(1, "rgba(0, 0, 0, 0)");
+  context.fillStyle = light;
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  context.save();
+  context.fillStyle = "rgba(210, 220, 215, 0.18)";
+  for (let i = 0; i < 48; i++) {
+    const x = (i * 137 + 71) % WIDTH;
+    const y = (i * 79 + time * (0.006 + (i % 5) * 0.001)) % HEIGHT;
+    context.fillRect(x, y, i % 9 === 0 ? 1.5 : 0.7, i % 9 === 0 ? 1.5 : 0.7);
+  }
+  context.restore();
+
+  const vignette = context.createRadialGradient(480, 270, 120, 480, 270, 610);
+  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vignette.addColorStop(1, "rgba(0, 0, 0, 0.82)");
   context.fillStyle = vignette;
   context.fillRect(0, 0, WIDTH, HEIGHT);
-
-  context.save();
-  context.globalAlpha = 0.13;
-  context.strokeStyle = "#82908a";
-  context.lineWidth = 1;
-  for (let i = 0; i < 15; i++) {
-    const x = 530 + i * 31 + Math.sin(time * 0.00008 + i) * 18;
-    context.beginPath();
-    context.moveTo(x, 36);
-    context.bezierCurveTo(x - 32, 170, x + 28, 300, x - 8, 524);
-    context.stroke();
-  }
-  context.restore();
-
-  context.save();
-  context.globalAlpha = 0.2;
-  context.fillStyle = "#dce5e1";
-  for (let i = 0; i < 42; i++) {
-    const x = (i * 137 + 91) % WIDTH;
-    const y = (i * 83 + 31 + time * (0.003 + (i % 4) * 0.001)) % HEIGHT;
-    const size = i % 7 === 0 ? 1.4 : 0.7;
-    context.fillRect(x, y, size, size);
-  }
-  context.restore();
-
-  context.fillStyle = "rgba(0, 0, 0, 0.32)";
-  context.fillRect(0, HEIGHT - 92, WIDTH, 92);
 }
 
-function drawTitle() {
+function drawWhale(time) {
+  const x = ((time * 0.012) % 1180) - 220;
+  const y = 170 + Math.sin(time * 0.00035) * 14;
+  context.save();
+  context.translate(x, y);
+  context.globalAlpha = 0.12;
+  context.fillStyle = "#020303";
+  context.beginPath();
+  context.moveTo(-145, 0);
+  context.bezierCurveTo(-100, -36, 28, -48, 112, -10);
+  context.bezierCurveTo(145, 1, 152, 18, 124, 26);
+  context.bezierCurveTo(48, 46, -76, 38, -145, 0);
+  context.closePath();
+  context.fill();
+  context.beginPath();
+  context.moveTo(-120, 2);
+  context.lineTo(-180, -38);
+  context.lineTo(-168, 24);
+  context.closePath();
+  context.fill();
+  context.beginPath();
+  context.moveTo(20, 28);
+  context.quadraticCurveTo(70, 78, 118, 52);
+  context.quadraticCurveTo(62, 45, 20, 28);
+  context.fill();
+  context.restore();
+}
+
+function drawTitle(time) {
+  const drift = Math.sin(time * 0.0011) * 1.5;
+  const flicker = 0.96 + Math.sin(time * 0.004) * 0.04;
   context.save();
   context.textAlign = "left";
-  context.fillStyle = "rgba(215, 223, 219, 0.12)";
+  context.translate(drift, 0);
+  context.globalAlpha = 0.12;
+  context.fillStyle = "#dfe7e3";
   context.font = "700 74px Georgia, serif";
   context.fillText("HARPOON", 112, 132);
+  context.globalAlpha = flicker;
   context.fillStyle = "#b8c1bd";
-  context.font = "700 74px Georgia, serif";
   context.fillText("HARPOON", 116, 128);
-
+  context.globalAlpha = 1;
   context.fillStyle = "#d4dad7";
   context.font = "700 28px Georgia, serif";
   context.fillText("BOLOMETER", 118, 172);
-
   context.fillStyle = "#65706c";
   context.fillRect(118, 190, 292, 1);
   context.fillStyle = "#77827e";
   context.font = "600 11px 'Segoe UI', sans-serif";
-  context.letterSpacing = "3px";
   context.fillText("THE DEEP SIGNAL", 118, 211);
   context.restore();
 }
 
 function drawMainMenu(time) {
-  drawTitle();
+  drawTitle(time);
+  drawWhale(time);
 
   mainItems.forEach((item, index) => {
     const rect = menuRect(index);
     const active = index === state.selected || index === state.hovered;
+    const hoverOffset = active ? Math.sin(time * 0.008) * 1.5 : 0;
     if (active) {
       context.fillStyle = "rgba(172, 188, 180, 0.09)";
-      context.fillRect(rect.x - 8, rect.y - 5, rect.w + 16, rect.h + 10);
+      context.fillRect(rect.x - 8 + hoverOffset, rect.y - 5, rect.w + 16, rect.h + 10);
       context.fillStyle = "#b9c6c0";
-      context.fillRect(rect.x - 8, rect.y - 5, 3, rect.h + 10);
+      context.fillRect(rect.x - 8 + hoverOffset, rect.y - 5, 3, rect.h + 10);
     }
-
-    context.font = active ? "700 17px 'Segoe UI', sans-serif" : "500 16px 'Segoe UI', sans-serif";
+    context.font = active
+      ? "700 17px 'Segoe UI', sans-serif"
+      : "500 16px 'Segoe UI', sans-serif";
     context.fillStyle = active ? "#edf2ef" : "#89928f";
     context.textAlign = "left";
-    context.fillText(item.label, rect.x + 8, rect.y + 23);
-
+    context.fillText(item.label, rect.x + 8 + hoverOffset, rect.y + 23);
     if (item.action === "continue" && !hasSave()) {
       context.fillStyle = "#59615f";
       context.font = "500 11px 'Segoe UI', sans-serif";
@@ -178,14 +251,12 @@ function drawMainMenu(time) {
     }
   });
 
-  context.save();
   context.fillStyle = "#59615f";
   context.font = "500 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
   context.fillText("SECTOR 07  //  NIGHT WATCH", 118, 512);
   context.textAlign = "right";
   context.fillText("BUILD 1.0", 842, 512);
-  context.restore();
 
   const pulse = 0.5 + Math.sin(time * 0.002) * 0.22;
   context.save();
@@ -206,7 +277,6 @@ function drawPanel(title, subtitle) {
   context.fillRect(74, 82, 812, 394);
   context.strokeStyle = "rgba(155, 169, 162, 0.13)";
   context.strokeRect(74.5, 82.5, 811, 393);
-
   context.fillStyle = "#dbe1de";
   context.textAlign = "left";
   context.font = "700 30px Georgia, serif";
@@ -220,9 +290,7 @@ function drawPanel(title, subtitle) {
 
 function drawBackButton() {
   const rect = { x: 118, y: 426, w: 150, h: 30 };
-  const active =
-    pointInRect(state.mouse, rect) ||
-    (state.screen !== "main" && state.selected === 0);
+  const active = pointInRect(state.mouse, rect);
   context.fillStyle = active ? "rgba(177, 191, 184, 0.12)" : "transparent";
   context.fillRect(rect.x - 6, rect.y - 5, rect.w + 12, rect.h + 10);
   context.fillStyle = active ? "#dce3df" : "#7d8883";
@@ -230,40 +298,6 @@ function drawBackButton() {
   context.font = "700 14px 'Segoe UI', sans-serif";
   context.fillText("<  RETURN", rect.x + 8, rect.y + 21);
   return rect;
-}
-
-function drawSettings() {
-  drawPanel("SETTINGS", "SYSTEM CONFIGURATION");
-
-  context.textAlign = "left";
-  context.font = "600 14px 'Segoe UI', sans-serif";
-  context.fillStyle = "#bbc4c0";
-
-  context.fillText("MASTER VOLUME", 160, 224);
-  context.fillStyle = "#4e5955";
-  context.fillRect(390, 215, 310, 4);
-  context.fillStyle = "#aab8b1";
-  context.fillRect(390, 215, 310 * state.settings.volume / 100, 4);
-  context.fillStyle = "#dce3df";
-  context.fillRect(
-    390 + 310 * state.settings.volume / 100 - 5,
-    208,
-    10,
-    18,
-  );
-  context.textAlign = "right";
-  context.fillText(`${state.settings.volume}%`, 798, 224);
-
-  context.textAlign = "left";
-  context.fillStyle = "#bbc4c0";
-  context.fillText("SCREEN SHAKE", 160, 290);
-  drawToggle(700, 274, state.settings.screenShake);
-
-  context.fillStyle = "#bbc4c0";
-  context.fillText("FULLSCREEN", 160, 356);
-  drawToggle(700, 340, state.settings.fullscreen);
-
-  drawBackButton();
 }
 
 function drawToggle(x, y, on) {
@@ -275,20 +309,43 @@ function drawToggle(x, y, on) {
   context.fillRect(on ? x + 41 : x + 7, y + 7, 12, 12);
 }
 
+function drawSettings() {
+  drawPanel("SETTINGS", "SYSTEM CONFIGURATION");
+  context.textAlign = "left";
+  context.font = "600 14px 'Segoe UI', sans-serif";
+  context.fillStyle = "#bbc4c0";
+  context.fillText("MASTER VOLUME", 160, 224);
+  context.fillStyle = "#4e5955";
+  context.fillRect(390, 215, 310, 4);
+  context.fillStyle = "#aab8b1";
+  context.fillRect(390, 215, 310 * state.settings.volume / 100, 4);
+  context.fillStyle = "#dce3df";
+  context.fillRect(390 + 310 * state.settings.volume / 100 - 5, 208, 10, 18);
+  context.textAlign = "right";
+  context.fillText(`${state.settings.volume}%`, 798, 224);
+  context.textAlign = "left";
+  context.fillStyle = "#bbc4c0";
+  context.fillText("SCREEN SHAKE", 160, 290);
+  drawToggle(700, 274, state.settings.screenShake);
+  context.fillText("FULLSCREEN", 160, 356);
+  drawToggle(700, 340, state.settings.fullscreen);
+  drawBackButton();
+}
+
 function drawControls() {
   drawPanel("CONTROLS", "FIELD OPERATIONS");
   const controls = [
-    ["W / A / S / D", "Move"],
+    ["A / D", "Walk"],
+    ["SHIFT", "Run"],
+    ["SPACE", "Jump"],
     ["MOUSE", "Aim"],
-    ["LEFT CLICK", "Use tool"],
-    ["SHIFT", "Hold breath"],
-    ["TAB", "Open equipment"],
-    ["ESC", "Pause / Return"],
+    ["LEFT CLICK", "Activate sensor"],
+    ["E", "Interact"],
+    ["R", "Reset device"],
   ];
-
-  context.textAlign = "left";
   controls.forEach(([key, action], index) => {
-    const y = 214 + index * 34;
+    const y = 208 + index * 29;
+    context.textAlign = "left";
     context.fillStyle = "#737f79";
     context.font = "700 12px 'Segoe UI', sans-serif";
     context.fillText(key, 160, y);
@@ -320,16 +377,272 @@ function drawCredits() {
   drawBackButton();
 }
 
-function drawInGamePlaceholder() {
-  drawPanel("DESCENT ACTIVE", "NEW SESSION");
-  context.fillStyle = "#bbc4c0";
+function updatePlayer(dt) {
+  const left = keys.has("KeyA") || keys.has("ArrowLeft");
+  const right = keys.has("KeyD") || keys.has("ArrowRight");
+  const running = keys.has("ShiftLeft") || keys.has("ShiftRight");
+  const direction = (right ? 1 : 0) - (left ? 1 : 0);
+  const maxSpeed = running ? 300 : 175;
+  const acceleration = player.grounded ? 1700 : 1000;
+  const deceleration = player.grounded ? 2100 : 420;
+
+  if (direction !== 0) {
+    player.vx += direction * acceleration * dt;
+    player.vx = Math.max(-maxSpeed, Math.min(maxSpeed, player.vx));
+    player.facing = direction;
+  } else {
+    if (Math.abs(player.vx) <= deceleration * dt) player.vx = 0;
+    else player.vx -= Math.sign(player.vx) * deceleration * dt;
+  }
+
+  player.vy += 1500 * dt;
+  player.vy = Math.min(player.vy, 900);
+
+  player.x += player.vx * dt;
+  resolveHorizontalCollisions();
+  player.x = Math.max(0, Math.min(world.width - player.w, player.x));
+
+  player.y += player.vy * dt;
+  player.grounded = false;
+  resolveVerticalCollisions();
+  if (player.y > HEIGHT + 180) resetPlayer();
+
+  if (player.grounded && Math.abs(player.vx) > 12) {
+    player.step += dt * (running ? 13 : 8);
+  } else {
+    player.step *= 0.96;
+  }
+
+  const targetCamera = player.x - WIDTH * 0.38;
+  world.cameraX += (Math.max(0, Math.min(world.width - WIDTH, targetCamera)) - world.cameraX) * Math.min(1, 6 * dt);
+
+  if (!player.sensorReady) {
+    player.sensor = Math.max(0, player.sensor - 55 * dt);
+    if (player.sensor === 0) player.sensorReady = true;
+  }
+}
+
+function resolveHorizontalCollisions() {
+  for (const platform of world.platforms) {
+    if (!overlap(player, platform)) continue;
+    if (player.vx > 0) player.x = platform.x - player.w;
+    if (player.vx < 0) player.x = platform.x + platform.w;
+  }
+}
+
+function resolveVerticalCollisions() {
+  for (const platform of world.platforms) {
+    if (!overlap(player, platform)) continue;
+    if (player.vy >= 0 && player.y + player.h - player.vy * 0.016 <= platform.y + 8) {
+      player.y = platform.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    } else if (player.vy < 0) {
+      player.y = platform.y + platform.h;
+      player.vy = 0;
+    }
+  }
+}
+
+function overlap(a, b) {
+  return a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y;
+}
+
+function resetPlayer() {
+  player.x = 170;
+  player.y = 386;
+  player.vx = 0;
+  player.vy = 0;
+  world.cameraX = 0;
+  showMessage("RETURNED TO CHECKPOINT");
+}
+
+function jump() {
+  if (player.grounded) {
+    player.vy = -610;
+    player.grounded = false;
+  }
+}
+
+function activateSensor() {
+  if (!player.sensorReady) {
+    showMessage("DEVICE CHARGING");
+    return;
+  }
+  player.sensor = 100;
+  player.sensorReady = false;
+  state.shake = 5;
+  showMessage("SONAR PULSE SENT");
+}
+
+function resetDevice() {
+  player.sensor = 100;
+  player.sensorReady = true;
+  showMessage("DEVICE RESET");
+}
+
+function drawWorld(time) {
+  context.fillStyle = "#091012";
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  const glow = context.createRadialGradient(640, 180, 20, 640, 180, 500);
+  glow.addColorStop(0, "rgba(97, 116, 108, 0.16)");
+  glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  context.fillStyle = glow;
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+
+  context.save();
+  context.translate(-world.cameraX * 0.2, 0);
+  context.globalAlpha = 0.11;
+  context.strokeStyle = "#718078";
+  for (let i = 0; i < 9; i++) {
+    context.beginPath();
+    context.moveTo(i * 350 - 80, 0);
+    context.lineTo(i * 350 - 20, 440);
+    context.stroke();
+  }
+  context.restore();
+
+  context.save();
+  context.translate(-world.cameraX, 0);
+
+  context.fillStyle = "rgba(26, 35, 33, 0.7)";
+  context.fillRect(100, 210, 260, 230);
+  context.fillStyle = "#0b1010";
+  context.fillRect(126, 260, 208, 180);
+  context.strokeStyle = "rgba(149, 165, 157, 0.13)";
+  context.strokeRect(126.5, 260.5, 207, 179);
+
+  for (const platform of world.platforms) {
+    context.fillStyle = "#171e1d";
+    context.fillRect(platform.x, platform.y, platform.w, platform.h);
+    context.fillStyle = "#2d3835";
+    context.fillRect(platform.x, platform.y, platform.w, 4);
+    context.fillStyle = "rgba(95, 110, 104, 0.18)";
+    for (let x = platform.x + 18; x < platform.x + platform.w; x += 42) {
+      context.fillRect(x, platform.y + 9, 16, 2);
+    }
+  }
+
+  drawCharacter(time);
+  drawInteractor(time);
+  drawSensor(time);
+  context.restore();
+
+  drawWorldHud(time);
+}
+
+function drawCharacter(time) {
+  const x = player.x + player.w / 2;
+  const y = player.y;
+  const moving = player.grounded && Math.abs(player.vx) > 12;
+  const walk = moving ? Math.sin(player.step) : Math.sin(time * 0.002) * 0.04;
+
+  context.save();
+  context.translate(x, y);
+  context.scale(player.facing, 1);
+  context.lineCap = "round";
+
+  context.fillStyle = "rgba(0, 0, 0, 0.28)";
+  context.beginPath();
+  context.ellipse(0, player.h + 4, 18, 5, 0, 0, Math.PI * 2);
+  context.fill();
+
+  context.strokeStyle = "#2b3431";
+  context.lineWidth = 7;
+  context.beginPath();
+  context.moveTo(-5, 38);
+  context.lineTo(-7 + walk * 5, 53);
+  context.moveTo(5, 38);
+  context.lineTo(7 - walk * 5, 53);
+  context.stroke();
+
+  context.fillStyle = "#3f4a46";
+  context.beginPath();
+  context.moveTo(-13, 20);
+  context.quadraticCurveTo(-13, 10, -6, 7);
+  context.lineTo(7, 9);
+  context.quadraticCurveTo(14, 15, 12, 34);
+  context.lineTo(-10, 34);
+  context.closePath();
+  context.fill();
+
+  context.fillStyle = "#202825";
+  context.beginPath();
+  context.arc(1, 9, 8, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#9baba4";
+  context.fillRect(7, 10, 3, 3);
+
+  context.strokeStyle = "#596760";
+  context.lineWidth = 5;
+  context.beginPath();
+  context.moveTo(8, 19);
+  context.lineTo(17 + walk * 2, 30);
+  context.stroke();
+
+  context.restore();
+}
+
+function drawInteractor(time) {
+  const x = 1700;
+  const y = 350;
+  context.fillStyle = "#6f7d77";
+  context.fillRect(x, y, 24, 90);
+  context.fillStyle = "#9aa8a2";
+  context.fillRect(x - 6, y - 8, 36, 8);
+
+  const near =
+    Math.abs(player.x - x) < 72 &&
+    Math.abs(player.y - y) < 120;
+  if (near) {
+    context.fillStyle = "rgba(210, 220, 215, 0.9)";
+    context.font = "700 12px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.fillText("E  INTERACT", x + 12, y - 24 + Math.sin(time * 0.004) * 2);
+  }
+}
+
+function drawSensor(time) {
+  if (!player.sensorReady) return;
+  const worldMouseX = state.mouse.x + world.cameraX;
+  const worldMouseY = state.mouse.y;
+  const originX = player.x + player.w / 2;
+  const originY = player.y + 18;
+  const angle = Math.atan2(worldMouseY - originY, worldMouseX - originX);
+  context.save();
+  context.translate(originX, originY);
+  context.rotate(angle);
+  context.fillStyle = "#c0cbc6";
+  context.fillRect(10, -2, 28, 4);
+  context.restore();
+}
+
+function drawWorldHud(time) {
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.82)";
+  context.fillRect(24, 24, 236, 66);
+  context.strokeStyle = "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(24.5, 24.5, 235, 65);
+  context.fillStyle = "#87958f";
+  context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
-  context.font = "500 16px 'Segoe UI', sans-serif";
-  context.fillText("The sonar confirms a presence below.", 160, 230);
-  context.fillStyle = "#707b76";
-  context.font = "500 12px 'Segoe UI', sans-serif";
-  context.fillText("The game phase is ready for the next development stage.", 160, 258);
-  drawBackButton();
+  context.fillText("BOLOMETER // SIGNAL", 42, 47);
+
+  context.fillStyle = "#303936";
+  context.fillRect(42, 58, 176, 5);
+  context.fillStyle = player.sensorReady ? "#a9bbb3" : "#6f7a76";
+  context.fillRect(42, 58, 176 * (1 - player.sensor / 100), 5);
+  context.restore();
+
+  context.fillStyle = "#68746f";
+  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.textAlign = "right";
+  context.fillText("E INTERACT  //  R RESET  //  ESC MENU", 936, 516);
 }
 
 function drawMessage() {
@@ -346,14 +659,41 @@ function drawMessage() {
   context.restore();
 }
 
+function activateMainItem(index) {
+  const action = mainItems[index].action;
+  state.clickPulse = 1;
+  if (action === "new") {
+    localStorage.setItem("harpoon-bolometer-save", JSON.stringify({ startedAt: Date.now(), chapter: 1 }));
+    resetPlayer();
+    switchScreen("game");
+  } else if (action === "continue") {
+    if (!hasSave()) showMessage("NO SAVE DATA FOUND");
+    else switchScreen("game");
+  } else if (action === "settings") switchScreen("settings");
+  else if (action === "controls") switchScreen("controls");
+  else if (action === "credits") switchScreen("credits");
+  else if (action === "exit") showMessage("EXIT REQUESTED");
+}
+
+function goBack() {
+  switchScreen("main");
+  saveSettings();
+}
+
 function draw(time) {
+  const dt = Math.min(0.033, (time - lastTime) / 1000);
+  lastTime = time;
+  if (state.screen === "game") updatePlayer(dt);
+  state.fade = Math.max(0, state.fade - dt * 3.2);
+  state.clickPulse = Math.max(0, state.clickPulse - dt * 3.5);
+
   context.save();
-  if (state.shake > 0) {
-    context.translate(
-      Math.sin(time * 0.04) * state.shake,
-      Math.cos(time * 0.045) * state.shake,
-    );
+  if (state.settings.screenShake && state.shake > 0) {
+    context.translate(Math.sin(time * 0.04) * state.shake, Math.cos(time * 0.045) * state.shake);
     state.shake *= 0.88;
+  }
+  if (state.clickPulse > 0) {
+    context.translate(0, Math.sin(state.clickPulse * Math.PI) * -2);
   }
 
   drawBackground(time);
@@ -361,50 +701,22 @@ function draw(time) {
   if (state.screen === "settings") drawSettings();
   if (state.screen === "controls") drawControls();
   if (state.screen === "credits") drawCredits();
-  if (state.screen === "game") drawInGamePlaceholder();
+  if (state.screen === "game") drawWorld(time);
   drawMessage();
   context.restore();
 
-  requestAnimationFrame(draw);
-}
-
-function activateMainItem(index) {
-  state.selected = index;
-  const action = mainItems[index].action;
-  if (action === "new") {
-    localStorage.setItem(
-      "harpoon-bolometer-save",
-      JSON.stringify({ startedAt: Date.now(), chapter: 1 }),
-    );
-    state.screen = "game";
-  } else if (action === "continue") {
-    if (!hasSave()) {
-      showMessage("NO SAVE DATA FOUND");
-    } else {
-      state.screen = "game";
-    }
-  } else if (action === "settings") {
-    state.screen = "settings";
-  } else if (action === "controls") {
-    state.screen = "controls";
-  } else if (action === "credits") {
-    state.screen = "credits";
-  } else if (action === "exit") {
-    showMessage("EXIT REQUESTED");
+  if (state.fade > 0) {
+    context.save();
+    context.fillStyle = `rgba(4, 6, 6, ${state.fade})`;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.restore();
   }
-}
-
-function goBack() {
-  state.screen = "main";
-  state.selected = 0;
-  state.hovered = -1;
-  saveSettings();
+  requestAnimationFrame(draw);
 }
 
 canvas.addEventListener("mousemove", (event) => {
   state.mouse = getScalePoint(event);
   state.hovered = -1;
-
   if (state.screen === "main") {
     mainItems.forEach((_, index) => {
       if (pointInRect(state.mouse, menuRect(index))) state.hovered = index;
@@ -419,26 +731,24 @@ canvas.addEventListener("mouseleave", () => {
 
 canvas.addEventListener("click", (event) => {
   const point = getScalePoint(event);
-
+  if (state.screen === "game") {
+    activateSensor();
+    return;
+  }
   if (state.screen === "main") {
     mainItems.forEach((_, index) => {
       if (pointInRect(point, menuRect(index))) activateMainItem(index);
     });
     return;
   }
-
   if (state.screen === "settings") {
-    const volumeRect = { x: 390, y: 205, w: 310, h: 26 };
-    if (pointInRect(point, volumeRect)) {
-      state.settings.volume = Math.round(
-        Math.max(0, Math.min(100, (point.x - 390) / 310 * 100)),
-      );
+    if (pointInRect(point, { x: 390, y: 205, w: 310, h: 26 })) {
+      state.settings.volume = Math.round(Math.max(0, Math.min(100, (point.x - 390) / 310 * 100)));
       saveSettings();
     }
     if (pointInRect(point, { x: 700, y: 274, w: 66, h: 26 })) {
       state.settings.screenShake = !state.settings.screenShake;
       saveSettings();
-      if (state.settings.screenShake) state.shake = 2;
     }
     if (pointInRect(point, { x: 700, y: 340, w: 66, h: 26 })) {
       state.settings.fullscreen = !state.settings.fullscreen;
@@ -450,37 +760,42 @@ canvas.addEventListener("click", (event) => {
       saveSettings();
     }
   }
-
-  if (pointInRect(point, { x: 112, y: 421, w: 156, h: 40 })) {
-    goBack();
-  }
+  if (pointInRect(point, { x: 112, y: 421, w: 156, h: 40 })) goBack();
 });
 
-canvas.addEventListener("dblclick", () => {});
-
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    if (state.screen === "main") {
-      if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      }
-    } else {
-      goBack();
-    }
+  keys.add(event.code);
+  if (event.code === "Escape") {
+    if (state.screen !== "main") goBack();
     return;
   }
-
+  if (state.screen === "game") {
+    if (event.code === "Space") {
+      event.preventDefault();
+      jump();
+    }
+    if (event.code === "KeyE") {
+      if (Math.abs(player.x - 1700) < 72) showMessage("ARCHIVE NODE READ");
+      else showMessage("NOTHING TO INTERACT WITH");
+    }
+    if (event.code === "KeyR") resetDevice();
+    return;
+  }
   if (state.screen !== "main") return;
-  if (event.key === "ArrowUp" || event.key === "w") {
+  if (event.key === "ArrowUp" || event.key.toLowerCase() === "w") {
     event.preventDefault();
     state.selected = (state.selected - 1 + mainItems.length) % mainItems.length;
-  } else if (event.key === "ArrowDown" || event.key === "s") {
+  } else if (event.key === "ArrowDown" || event.key.toLowerCase() === "s") {
     event.preventDefault();
     state.selected = (state.selected + 1) % mainItems.length;
-  } else if (event.key === "Enter" || event.key === " ") {
+  } else if (event.key === "Enter" || event.code === "Space") {
     event.preventDefault();
     activateMainItem(state.selected);
   }
+});
+
+window.addEventListener("keyup", (event) => {
+  keys.delete(event.code);
 });
 
 loadSettings();
