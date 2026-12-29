@@ -69,7 +69,7 @@ const bolometer = {
   sensorReading: "AWAITING SCAN",
   sensorStatus: "STANDBY",
   targets: [
-    { id: "weak", x: 610, y: 310, intensity: 42, radius: 145, phase: 0.3, name: "WEAK THERMAL", strength: "LOW", discovered: false },
+    { id: "weak", x: 450, y: 290, intensity: 42, radius: 145, phase: 0.3, name: "WEAK THERMAL", strength: "LOW", discovered: false },
     { id: "core", x: 1240, y: 255, intensity: 68, radius: 170, phase: 1.7, name: "CORE RESIDUE", strength: "MEDIUM", discovered: false },
     { id: "living", x: 2040, y: 300, intensity: 92, radius: 180, phase: 3.1, name: "LIVING HEAT", strength: "HIGH", discovered: false },
     { id: "engine", x: 920, y: 210, intensity: 55, radius: 155, phase: 2.4, name: "COLD ENGINE", strength: "MEDIUM", discovered: false },
@@ -88,6 +88,26 @@ const puzzles = {
   firstDoorOpen: false,
   hiddenChamberOpen: false,
 };
+
+const tutorial = {
+  active: true,
+  step: "move",
+  moveDistance: 0,
+  aimOrigin: null,
+  tokenBaseline: 0,
+  completionUntil: 0,
+};
+
+const tutorialSteps = [
+  "move",
+  "jump",
+  "aim",
+  "activate",
+  "detect",
+  "tether",
+  "collect",
+  "complete",
+];
 
 const world = {
   width: 2600,
@@ -463,12 +483,14 @@ function updateWind(dt, time) {
   const gustWave = Math.max(0, Math.sin(time * 0.00074 + 1.2));
   world.wind.direction = directionWave >= 0 ? 1 : -1;
   world.wind.gust = Math.pow(gustWave, 5);
-  world.wind.intensity = Math.min(
+  const regionalIntensity = Math.min(
     1,
     0.12 +
       (0.5 + Math.sin(time * 0.00051 + 2.1) * 0.5) * 0.35 +
       world.wind.gust * 0.5,
   );
+  const stormExposure = 0.22 + Math.min(1, player.x / 700) * 0.78;
+  world.wind.intensity = regionalIntensity * stormExposure;
 
   for (const token of world.energyTokens) {
     if (token.collected) continue;
@@ -476,6 +498,33 @@ function updateWind(dt, time) {
     token.y = token.baseY + Math.sin(time * 0.0015 + token.phase) * 9;
     if (token.x < 0) token.x += world.width;
     if (token.x > world.width) token.x -= world.width;
+  }
+}
+
+function resetTutorial() {
+  tutorial.active = true;
+  tutorial.step = "move";
+  tutorial.moveDistance = 0;
+  tutorial.aimOrigin = null;
+  tutorial.tokenBaseline = 0;
+  tutorial.completionUntil = 0;
+}
+
+function advanceTutorial(expectedStep, nextStep) {
+  if (!tutorial.active || tutorial.step !== expectedStep) return;
+  tutorial.step = nextStep;
+  if (nextStep === "aim") {
+    tutorial.aimOrigin = { x: state.mouse.x, y: state.mouse.y };
+  }
+  if (nextStep === "collect") {
+    tutorial.tokenBaseline = collectibles.count;
+    if (collectibles.count >= collectibles.total) {
+      tutorial.step = "complete";
+    }
+  }
+  if (tutorial.step === "complete") {
+    tutorial.completionUntil = performance.now() + 4500;
+    showMessage("STARTER ROUTE COMPLETE");
   }
 }
 
@@ -540,6 +589,12 @@ function collectEnergyToken(token) {
         ? `HIDDEN CACHE // CAPACITY +${capacityReward} // ${collectibles.count}/${collectibles.total}`
         : `ENERGY +${token.energy} // CAPACITY +${capacityReward}`,
   );
+  if (
+    tutorial.step === "collect" &&
+    collectibles.count > tutorial.tokenBaseline
+  ) {
+    advanceTutorial("collect", "complete");
+  }
 }
 
 function resetCollectibles() {
@@ -584,9 +639,16 @@ function updatePlayer(dt, time) {
   player.vy += 1500 * dt;
   player.vy = Math.min(player.vy, 900);
 
+  const previousX = player.x;
   player.x += player.vx * dt;
   resolveHorizontalCollisions();
   player.x = Math.max(0, Math.min(world.width - player.w, player.x));
+  if (tutorial.active && tutorial.step === "move" && direction !== 0) {
+    tutorial.moveDistance += Math.abs(player.x - previousX);
+    if (tutorial.moveDistance >= 60) {
+      advanceTutorial("move", "jump");
+    }
+  }
 
   player.y += player.vy * dt;
   player.grounded = false;
@@ -671,6 +733,7 @@ function jump() {
   if (player.grounded) {
     player.vy = -610;
     player.grounded = false;
+    advanceTutorial("jump", "aim");
   }
 }
 
@@ -683,6 +746,7 @@ function activateSensor() {
   bolometer.energy -= 18;
   bolometer.pulse = 1;
   player.sensorReady = bolometer.energy >= 18;
+  advanceTutorial("activate", "detect");
   state.shake = 5;
   bolometer.lockedTarget = detectHeatSource();
   if (bolometer.lockedTarget) {
@@ -697,6 +761,9 @@ function activateSensor() {
     );
     bolometer.sensorReading = `${source.name} // ${bolometer.heat}%`;
     bolometer.sensorStatus = "SOURCE CONFIRMED";
+    if (source.id === "weak") {
+      advanceTutorial("detect", "tether");
+    }
     showMessage(`HEAT SOURCE IDENTIFIED // ${source.strength}`);
     recordHeatSequence(source);
     playTone(source.intensity > 80 ? 260 : source.intensity > 55 ? 185 : 150, 0.7, 0.07, "sine");
@@ -1064,7 +1131,10 @@ function drawIndustrialLights(time) {
   for (let i = 0; i < 5; i++) {
     const x = 170 + i * 500 - world.cameraX;
     const y = 170 + (i % 2) * 46;
-    const level = industrialLightLevel(time, i);
+    const level =
+      player.x < 700 && i < 2
+        ? 0.52
+        : industrialLightLevel(time, i);
     context.fillStyle = `rgba(173, 191, 182, ${0.32 * level})`;
     context.fillRect(x - 18, y - 3, 36, 5);
 
@@ -1247,6 +1317,118 @@ function drawWindIndicator(time) {
   context.restore();
 }
 
+function drawTutorialMarker(time) {
+  if (!tutorial.active || tutorial.step === "complete") return;
+  let target = null;
+  let label = "";
+
+  if (tutorial.step === "move") {
+    target = { x: 380, y: 404 };
+    label = "WALK";
+  } else if (tutorial.step === "jump") {
+    target = { x: 790, y: 401 };
+    label = "JUMP";
+  } else if (tutorial.step === "tether") {
+    target = world.anchors.find((anchor) => anchor.id === "dock");
+    label = "DOCK LATCH";
+  } else if (tutorial.step === "collect") {
+    target = world.energyTokens.find(
+      (token) => !token.collected && token.discovered,
+    );
+    if (target) label = "ENERGY TOKEN";
+  }
+
+  if (!target) return;
+  const pulse = 0.6 + Math.sin(time * 0.005) * 0.2;
+  const markerY = target.y - 22 - Math.sin(time * 0.004) * 4;
+  context.save();
+  context.globalAlpha = pulse;
+  context.strokeStyle = "#b7ccc1";
+  context.fillStyle = "#b7ccc1";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.arc(target.x, markerY, 12, 0, Math.PI * 2);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(target.x, markerY + 17);
+  context.lineTo(target.x - 6, markerY + 8);
+  context.lineTo(target.x + 6, markerY + 8);
+  context.closePath();
+  context.fill();
+  context.font = "700 8px 'Segoe UI', sans-serif";
+  context.textAlign = "center";
+  context.fillText(label, target.x, markerY - 19);
+  context.restore();
+}
+
+function drawTutorial(time) {
+  if (!tutorial.active) return;
+  if (
+    tutorial.step === "complete" &&
+    performance.now() >= tutorial.completionUntil
+  ) {
+    tutorial.active = false;
+    return;
+  }
+
+  const instructions = {
+    move: ["MOVE", "A / D - walk along the mooring deck."],
+    jump: ["JUMP", "SPACE - clear the small gap between platforms."],
+    aim: ["AIM", "Move the mouse; the Bolometer follows your aim."],
+    activate: ["ACTIVATE", "LEFT CLICK - send a Bolometer pulse."],
+    detect: ["DETECT", "Move closer until heat rises; aim at WEAK THERMAL and pulse."],
+    tether: ["CONNECT", "Aim at the DOCK LATCH, then RIGHT-CLICK."],
+    collect: ["COLLECT", "Walk through an energy token to recover charge."],
+    complete: ["ROUTE COMPLETE", "Starter route complete. Explore at your own pace."],
+  };
+  const index = tutorialSteps.indexOf(tutorial.step);
+  const [title, instruction] = instructions[tutorial.step];
+  const x = 310;
+  const y = 108;
+  const width = 410;
+
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.93)";
+  context.fillRect(x, y, width, 112);
+  context.strokeStyle = "rgba(171, 191, 181, 0.35)";
+  context.strokeRect(x + 0.5, y + 0.5, width - 1, 111);
+  context.fillStyle = "#9ba9a3";
+  context.font = "600 9px 'Segoe UI', sans-serif";
+  context.textAlign = "left";
+  context.fillText("LEVEL 1 // QUIET MOORING", x + 16, y + 18);
+  context.textAlign = "right";
+  context.fillText(
+    tutorial.step === "complete" ? "FIELD GUIDE" : `STEP ${index + 1}/7`,
+    x + width - 16,
+    y + 18,
+  );
+
+  context.textAlign = "left";
+  context.fillStyle = "#e0e7e3";
+  context.font = "700 17px Georgia, serif";
+  context.fillText(title, x + 16, y + 44);
+  context.fillStyle = "#aab6b1";
+  context.font = "500 11px 'Segoe UI', sans-serif";
+  context.fillText(instruction, x + 16, y + 66);
+
+  context.fillStyle = "#252f2b";
+  context.fillRect(x + 16, y + 84, width - 32, 3);
+  context.fillStyle = "#9fb5aa";
+  const progress = tutorial.step === "complete" ? 1 : index / 7;
+  context.fillRect(x + 16, y + 84, (width - 32) * progress, 3);
+
+  context.fillStyle = "#68766f";
+  context.font = "500 8px 'Segoe UI', sans-serif";
+  context.fillText(
+    tutorial.step === "complete"
+      ? "OPTIONAL CACHE TOKENS CAN BE FOUND WITH THE SENSOR"
+      : "FOLLOW THE PROMPT — YOU CAN EXPLORE FREELY AFTER THE STARTER ROUTE",
+    x + 16,
+    y + 102,
+  );
+  context.restore();
+}
+
 function drawWorld(time) {
   const sky = context.createLinearGradient(0, 0, 0, HEIGHT);
   sky.addColorStop(0, "#101718");
@@ -1310,6 +1492,7 @@ function drawWorld(time) {
   drawSuspendedBridge(1340, 424, 70, time, 1.4);
   drawSuspendedBridge(1830, 424, 70, time, 2.8);
   drawWindTokens(time);
+  drawTutorialMarker(time);
 
   context.strokeStyle = "rgba(106, 122, 115, 0.42)";
   context.lineWidth = 2;
@@ -1576,6 +1759,14 @@ function updateBolometer(dt) {
       );
       showMessage("TETHER LOCKED");
       playTone(74, 0.5, 0.04, "triangle");
+      if (
+        tutorial.step === "tether" &&
+        bolometer.tetherAnchor.id === "dock"
+      ) {
+        advanceTutorial("tether", "collect");
+      } else if (tutorial.step === "tether") {
+        showMessage("FIRST CONNECT THE DOCK LATCH");
+      }
     }
   } else if (bolometer.tetherState === "searching") {
     bolometer.tetherProgress = Math.max(0, bolometer.tetherProgress - dt);
@@ -1876,6 +2067,7 @@ function drawWorldHud(time) {
 
   drawHeatIndicator();
   drawPuzzleHud();
+  drawTutorial(time);
 
   context.save();
   context.fillStyle = "rgba(5, 8, 8, 0.88)";
@@ -1934,6 +2126,7 @@ function activateMainItem(index) {
     localStorage.setItem("harpoon-bolometer-save", JSON.stringify({ startedAt: Date.now(), chapter: 1 }));
     resetCollectibles();
     resetPlayer();
+    resetTutorial();
     switchScreen("game");
   } else if (action === "continue") {
     if (!hasSave()) showMessage("NO SAVE DATA FOUND");
@@ -1987,6 +2180,17 @@ function draw(time) {
 canvas.addEventListener("mousemove", (event) => {
   state.mouse = getScalePoint(event);
   state.hovered = -1;
+  if (
+    state.screen === "game" &&
+    tutorial.step === "aim" &&
+    tutorial.aimOrigin &&
+    Math.hypot(
+      state.mouse.x - tutorial.aimOrigin.x,
+      state.mouse.y - tutorial.aimOrigin.y,
+    ) >= 20
+  ) {
+    advanceTutorial("aim", "activate");
+  }
   if (state.screen === "main") {
     mainItems.forEach((_, index) => {
       if (pointInRect(state.mouse, menuRect(index))) state.hovered = index;
