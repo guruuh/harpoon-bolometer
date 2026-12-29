@@ -204,6 +204,19 @@ const world = {
     y: 0,
     glances: 0,
   },
+  shadowThreat: {
+    state: "hidden",
+    x: 0,
+    y: 0,
+    nextAt: 0,
+    stateUntil: 0,
+    strikeCooldownUntil: 0,
+  },
+  heartSurge: {
+    state: "idle",
+    nextAt: 0,
+    stateUntil: 0,
+  },
   wind: {
     direction: 1,
     intensity: 0,
@@ -344,7 +357,7 @@ const world = {
     { id: "eye-bridge", level: 4, x: 10490, y: 378, w: 140, h: 16, baseX: 10490, baseY: 378, axis: "x", range: 160, speed: 0.0014, phase: 4.2, windSway: 18, dx: 0, dy: 0 },
     { id: "storm-cage", level: 4, x: 11240, y: 366, w: 150, h: 16, baseX: 11240, baseY: 366, axis: "x", range: 110, speed: 0.0017, phase: 1.2, windSway: 22, dx: 0, dy: 0 },
     { id: "heart-elevator", level: 5, x: 13520, y: 376, w: 150, h: 16, baseX: 13520, baseY: 376, axis: "y", range: 58, speed: 0.0009, phase: 2.1, dx: 0, dy: 0 },
-    { id: "resonance-carriage", level: 5, x: 14550, y: 376, w: 160, h: 16, baseX: 14550, baseY: 376, axis: "x", range: 120, speed: 0.0008, phase: 5.2, dx: 0, dy: 0 },
+    { id: "resonance-carriage", level: 5, x: 14550, y: 376, w: 160, h: 16, baseX: 14550, baseY: 376, axis: "x", range: 120, speed: 0.0008, phase: 5.2, windSway: 14, dx: 0, dy: 0 },
   ],
   stormHazards: [
     { id: "arc-west", x: 8870, y: 318, w: 48, h: 122, period: 5100, phase: 600, warning: 1650, active: 720, cooldownUntil: 0 },
@@ -722,6 +735,12 @@ function updateWind(dt, time) {
       : world.currentLevel === 2
         ? Math.min(1, regionalIntensity * 1.35)
         : regionalIntensity * stormExposure;
+  if (
+    world.currentLevel === 5 &&
+    world.heartSurge.state === "surge"
+  ) {
+    world.wind.intensity = Math.max(world.wind.intensity, 0.68);
+  }
 
   for (const token of world.energyTokens) {
     if (token.collected) continue;
@@ -890,6 +909,12 @@ function updatePlayer(dt, time) {
           : 1;
   if (world.currentLevel !== previousLevel && world.currentLevel === 5) {
     tutorial.active = false;
+    world.shadowThreat.state = "hidden";
+    world.shadowThreat.nextAt = time + 8800;
+    world.shadowThreat.stateUntil = 0;
+    world.shadowThreat.strikeCooldownUntil = 0;
+    world.heartSurge.state = "idle";
+    world.heartSurge.nextAt = time + 6200;
     showMessage("LEVEL 5 // THE WHALE'S HEART");
     if (!puzzles.heart.introSeen) {
       puzzles.heart.introSeen = true;
@@ -915,6 +940,7 @@ function updatePlayer(dt, time) {
     showMessage("LEVEL 2 // MULTI-NODE DOCK");
   }
   updateUnknownPresence(time);
+  updateHeartSurge(dt, time);
   if (
     world.currentLevel === 4 &&
     puzzles.storm.exitOpen &&
@@ -938,6 +964,7 @@ function updatePlayer(dt, time) {
   player.ridingPlatform = null;
   resolveVerticalCollisions();
   checkStormHazards(time);
+  updateShadowThreat(dt, time);
   if (player.y > HEIGHT + 180) resetPlayer();
 
   if (player.grounded && Math.abs(player.vx) > 12) {
@@ -994,7 +1021,8 @@ function updateMovingPlatforms(time) {
     const previousY = platform.y;
     const offset = Math.sin(time * platform.speed + platform.phase) * platform.range;
     const windSway =
-      platform.level === 4
+      platform.level === 4 ||
+      (platform.level === 5 && world.heartSurge.state === "surge")
         ? world.wind.direction *
           world.wind.intensity *
           (platform.windSway || 0) *
@@ -1034,6 +1062,157 @@ function updateUnknownPresence(time) {
   playTone(88, 0.55, 0.018, "sine", 0.28);
   if (presence.glances === 1 || presence.glances % 3 === 0) {
     showMessage("UNTRACKED MASS // RANGE UNSTABLE");
+  }
+}
+
+function updateHeartSurge(dt, time) {
+  const surge = world.heartSurge;
+  if (
+    world.currentLevel !== 5 ||
+    puzzles.heart.complete ||
+    state.cinematic.active
+  ) {
+    return;
+  }
+
+  if (surge.state === "idle") {
+    if (time < surge.nextAt) return;
+    surge.state = "warning";
+    surge.stateUntil = time + 1900;
+    showMessage("ANCIENT MACHINE // PRESSURE RISING", 2100);
+    playTone(58, 1.6, 0.045, "triangle");
+    playTone(92, 0.6, 0.025, "sine", 0.2);
+  } else if (surge.state === "warning" && time >= surge.stateUntil) {
+    surge.state = "surge";
+    surge.stateUntil = time + 1100;
+    player.vx += world.wind.direction * 115;
+    state.shake = Math.max(state.shake, 3);
+    showMessage("PRESSURE RELEASE // HOLD YOUR FOOTING", 1500);
+    playTone(42, 0.9, 0.055, "sine");
+  } else if (surge.state === "surge" && time >= surge.stateUntil) {
+    surge.state = "idle";
+    surge.nextAt = time + 11000 + Math.random() * 7000;
+  }
+}
+
+function updateShadowThreat(dt, time) {
+  const threat = world.shadowThreat;
+  if (world.currentLevel !== 5) {
+    threat.state = "hidden";
+    threat.nextAt = 0;
+    return;
+  }
+  if (puzzles.heart.complete) {
+    threat.state = "hidden";
+    return;
+  }
+  if (state.cinematic.active) return;
+
+  if (threat.state === "hidden") {
+    if (time < threat.nextAt) return;
+    const side =
+      player.x < world.level5Start + 700
+        ? 1
+        : player.x > world.width - 700
+          ? -1
+          : Math.random() < 0.5
+            ? -1
+            : 1;
+    threat.x = Math.max(
+      world.level5Start + 220,
+      Math.min(world.width - 180, player.x + side * 560),
+    );
+    threat.y = player.y + player.h * 0.48;
+    threat.state = "stalking";
+    threat.stateUntil = time + 12000;
+    showMessage("A SHADOW MOVES AGAINST THE LIGHT", 1900);
+    playTone(54, 1.5, 0.035, "triangle");
+    return;
+  }
+
+  const playerX = player.x + player.w * 0.5;
+  const playerY = player.y + player.h * 0.48;
+  let dx = playerX - threat.x;
+  let dy = playerY - threat.y;
+  let distance = Math.hypot(dx, dy);
+
+  if (threat.state === "stalking") {
+    const trailingX = Math.max(
+      world.level5Start + 140,
+      Math.min(world.width - 120, playerX - player.facing * 330),
+    );
+    threat.x += Math.max(-75 * dt, Math.min(75 * dt, trailingX - threat.x));
+    threat.y += Math.max(-60 * dt, Math.min(60 * dt, playerY - threat.y));
+    dx = playerX - threat.x;
+    dy = playerY - threat.y;
+    distance = Math.hypot(dx, dy);
+    if (time >= threat.stateUntil) {
+      threat.state = "retreating";
+      threat.stateUntil = time + 1300;
+      return;
+    }
+
+    const playerIsLoud =
+      Math.abs(player.vx) > 175 ||
+      Math.abs(player.vy) > 130 ||
+      bolometer.pulse > 0.35;
+    if (distance < 520 && (playerIsLoud || distance < 260)) {
+      threat.state = "warning";
+      threat.stateUntil = time + 1450;
+      showMessage("SHADOW LOCK // MOVE NOW", 1700);
+      playTone(76, 0.8, 0.045, "sawtooth");
+    }
+    return;
+  }
+
+  if (threat.state === "warning") {
+    threat.y += Math.max(-42 * dt, Math.min(42 * dt, playerY - threat.y));
+    dx = playerX - threat.x;
+    dy = playerY - threat.y;
+    distance = Math.hypot(dx, dy);
+    if (distance > 740) {
+      threat.state = "retreating";
+      threat.stateUntil = time + 1300;
+    } else if (time >= threat.stateUntil) {
+      threat.state = "pursuing";
+      threat.stateUntil = time + 2400;
+      playTone(104, 0.45, 0.045, "square");
+    }
+    return;
+  }
+
+  if (threat.state === "pursuing") {
+    const direction = Math.sign(dx) || player.facing;
+    threat.x += direction * 235 * dt;
+    threat.y += Math.max(-110 * dt, Math.min(110 * dt, playerY - threat.y));
+    dx = playerX - threat.x;
+    dy = playerY - threat.y;
+    distance = Math.hypot(dx, dy);
+    if (distance < 31 && time >= threat.strikeCooldownUntil) {
+      threat.strikeCooldownUntil = time + 1400;
+      threat.state = "retreating";
+      threat.stateUntil = time + 1500;
+      player.vx = (Math.sign(dx) || player.facing) * 195;
+      player.vy = -245;
+      player.grounded = false;
+      player.ridingPlatform = null;
+      bolometer.energy = Math.max(0, bolometer.energy - 14);
+      state.shake = Math.max(state.shake, 5);
+      showMessage("SHADOW STRIKE // DEVICE ENERGY -14");
+      playTone(68, 0.5, 0.055, "sawtooth");
+    } else if (distance > 780 || time >= threat.stateUntil) {
+      threat.state = "retreating";
+      threat.stateUntil = time + 1300;
+    }
+    return;
+  }
+
+  if (threat.state === "retreating") {
+    threat.x += (threat.x < playerX ? -1 : 1) * 105 * dt;
+    if (time >= threat.stateUntil) {
+      threat.state = "hidden";
+      threat.nextAt = time + 12000 + Math.random() * 7000;
+    }
   }
 }
 
@@ -1173,6 +1352,15 @@ function resetPlayer() {
     world.unknownPresence.visibleUntil = 0;
     world.unknownPresence.afterimageUntil = 0;
     world.unknownPresence.glances = 0;
+    world.shadowThreat.state = "hidden";
+    world.shadowThreat.x = 0;
+    world.shadowThreat.y = 0;
+    world.shadowThreat.nextAt = 0;
+    world.shadowThreat.stateUntil = 0;
+    world.shadowThreat.strikeCooldownUntil = 0;
+    world.heartSurge.state = "idle";
+    world.heartSurge.nextAt = 0;
+    world.heartSurge.stateUntil = 0;
     world.stormHazards.forEach((hazard) => {
       hazard.cooldownUntil = 0;
     });
@@ -1182,6 +1370,12 @@ function resetPlayer() {
     world.unknownPresence.nextAt = performance.now() + 3200;
   } else if (checkpointLevel === 5) {
     state.cinematic = { active: false, kind: "", pages: [], index: 0 };
+    world.shadowThreat.state = "hidden";
+    world.shadowThreat.nextAt = performance.now() + 6000;
+    world.shadowThreat.stateUntil = 0;
+    world.heartSurge.state = "idle";
+    world.heartSurge.nextAt = performance.now() + 6500;
+    world.heartSurge.stateUntil = 0;
   }
   world.cameraX = Math.max(0, player.x - WIDTH * 0.38);
   showMessage("RETURNED TO CHECKPOINT");
@@ -1227,7 +1421,10 @@ function activateSensor() {
     recordHeatSequence(source);
     playTone(source.intensity > 80 ? 260 : source.intensity > 55 ? 185 : 150, 0.7, 0.07, "sine");
   } else {
-    const unknownSignal = calculateUnknownPresenceSignal();
+    const unknownSignal = Math.max(
+      calculateUnknownPresenceSignal(),
+      calculateShadowSignal(),
+    );
     bolometer.heat = Math.max(calculateAmbientHeat(), unknownSignal);
     bolometer.scanConfidence = Math.round(bolometer.heat * 0.35);
     if (unknownSignal >= 18) {
@@ -1766,6 +1963,65 @@ function drawUnknownPresence(time) {
   context.restore();
 }
 
+function drawShadowThreat(time) {
+  const threat = world.shadowThreat;
+  if (world.currentLevel !== 5 || threat.state === "hidden") return;
+
+  const retreatFade =
+    threat.state === "retreating"
+      ? Math.max(0, Math.min(1, (threat.stateUntil - time) / 1500))
+      : 1;
+  const alpha =
+    (threat.state === "pursuing"
+      ? 0.42
+      : threat.state === "warning"
+        ? 0.34
+        : 0.22) * retreatFade;
+  const trail =
+    Math.sign(player.x + player.w * 0.5 - threat.x) || player.facing;
+
+  context.save();
+  if (threat.state === "warning") {
+    context.strokeStyle = `rgba(183, 191, 177, ${0.22 + Math.sin(time * 0.018) * 0.12})`;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(threat.x, threat.y, 32 + Math.sin(time * 0.012) * 4, 0, Math.PI * 2);
+    context.stroke();
+  }
+
+  for (const offset of [58, 34, 0]) {
+    const echoAlpha = offset === 0 ? alpha : alpha * (offset === 34 ? 0.34 : 0.18);
+    context.save();
+    context.translate(threat.x - trail * offset, threat.y + Math.sin(time * 0.004 + offset) * 3);
+    context.globalAlpha = echoAlpha;
+    context.shadowColor = "rgba(180, 202, 188, 0.55)";
+    context.shadowBlur = threat.state === "warning" ? 16 : 9;
+    context.fillStyle = "#010303";
+    context.beginPath();
+    context.ellipse(0, -28, 10, 14, 0, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    context.moveTo(-9, -16);
+    context.quadraticCurveTo(-19, 2, -14, 27);
+    context.lineTo(-4, 18);
+    context.lineTo(0, 35);
+    context.lineTo(7, 16);
+    context.lineTo(15, 28);
+    context.quadraticCurveTo(20, 0, 8, -16);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  if (threat.state === "warning") {
+    context.fillStyle = "rgba(200, 194, 167, 0.9)";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.fillText("MOVE", threat.x, threat.y - 50);
+  }
+  context.restore();
+}
+
 function drawSteam(time) {
   context.save();
   context.fillStyle = "rgba(178, 191, 185, 0.09)";
@@ -1893,6 +2149,22 @@ function drawChamberVisibility(time) {
   context.arc(screenX, screenY, radius, 0, Math.PI * 2);
   context.fill();
   context.restore();
+}
+
+function drawHeartSurge(time) {
+  if (world.currentLevel !== 5) return;
+  const surge = world.heartSurge;
+  if (surge.state === "warning") {
+    context.fillStyle = `rgba(122, 104, 78, ${0.025 + Math.sin(time * 0.012) * 0.012})`;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.fillStyle = "rgba(191, 172, 137, 0.9)";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.textAlign = "center";
+    context.fillText("PRESSURE RISING // FIND YOUR FOOTING", WIDTH / 2, 108);
+  } else if (surge.state === "surge") {
+    context.fillStyle = `rgba(188, 204, 190, ${0.025 + Math.sin(time * 0.027) * 0.02})`;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+  }
 }
 
 function drawWindTokens(time) {
@@ -2387,6 +2659,7 @@ function drawWorld(time) {
   drawMovingPlatforms(time);
   drawStormHazards(time);
   drawUnknownPresence(time);
+  drawShadowThreat(time);
 
   drawSuspendedBridge(760, 424, 60, time, 0);
   drawSuspendedBridge(1340, 424, 70, time, 1.4);
@@ -2459,6 +2732,7 @@ function drawWorld(time) {
 
   drawWindParticles(time);
   drawChamberVisibility(time);
+  drawHeartSurge(time);
 
   const flicker = Math.sin(time * 0.011);
   if (flicker > 0.996 || (time % 17000 > 16880 && time % 17000 < 16910)) {
@@ -2935,6 +3209,33 @@ function calculateUnknownPresenceSignal() {
   return Math.round(86 * alignment * proximity);
 }
 
+function calculateShadowSignal() {
+  const threat = world.shadowThreat;
+  if (
+    world.currentLevel !== 5 ||
+    threat.state === "hidden" ||
+    threat.state === "retreating"
+  ) {
+    return 0;
+  }
+  const aim = getBolometerAim();
+  const dx = threat.x - aim.originX;
+  const dy = threat.y - aim.originY;
+  const distance = Math.hypot(dx, dy);
+  const range = 610;
+  if (distance > range) return 0;
+  const targetAngle = Math.atan2(dy, dx);
+  let angleDifference = Math.abs(targetAngle - aim.angle);
+  angleDifference = Math.atan2(
+    Math.sin(angleDifference),
+    Math.cos(angleDifference),
+  );
+  const alignment = Math.max(0, 1 - Math.abs(angleDifference) / 0.82);
+  const proximity = Math.max(0, 1 - distance / range);
+  const strength = threat.state === "pursuing" ? 96 : threat.state === "warning" ? 84 : 72;
+  return Math.round(strength * alignment * proximity);
+}
+
 function calculateAmbientHeat() {
   const aim = getBolometerAim();
   let heat = 4 + Math.sin(performance.now() * 0.0017) * 3;
@@ -2954,7 +3255,11 @@ function calculateAmbientHeat() {
       heat = Math.max(heat, target.intensity * alignment * proximity * 0.72);
     }
   }
-  heat = Math.max(heat, calculateUnknownPresenceSignal());
+  heat = Math.max(
+    heat,
+    calculateUnknownPresenceSignal(),
+    calculateShadowSignal(),
+  );
   return Math.round(Math.max(0, Math.min(100, heat)));
 }
 
@@ -3282,9 +3587,21 @@ function drawPuzzleHud() {
       42,
       386,
     );
-    context.fillStyle = heart.complete ? "#bdc9c3" : "#68766f";
+    const threatState = world.shadowThreat.state;
+    context.fillStyle =
+      threatState === "warning" || threatState === "pursuing"
+        ? "#c1ae91"
+        : heart.complete
+          ? "#bdc9c3"
+          : "#68766f";
     context.fillText(
-      heart.complete ? "THE SKY // REMEMBERS" : "HEART TERMINAL // AWAITING",
+      threatState === "warning" || threatState === "pursuing"
+        ? "SHADOW LOCK // MOVE"
+        : threatState === "stalking"
+          ? "UNKNOWN MASS // STALKING"
+          : heart.complete
+            ? "THE SKY // REMEMBERS"
+            : "HEART TERMINAL // AWAITING",
       42,
       404,
     );
@@ -3679,6 +3996,12 @@ function activateMainItem(index) {
 
 function goBack() {
   state.cinematic.active = false;
+  if (world.currentLevel === 5) {
+    world.shadowThreat.state = "hidden";
+    world.shadowThreat.nextAt = performance.now() + 6000;
+    world.heartSurge.state = "idle";
+    world.heartSurge.nextAt = performance.now() + 6500;
+  }
   switchScreen("main");
   saveSettings();
 }

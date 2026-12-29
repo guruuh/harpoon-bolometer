@@ -20,3 +20,11 @@ Warm Vent, and Central Heat Source in order. Then tether the Intake Vane,
 Flywheel Lock, Resonance Bell, and Heart Conduit in sequence to restore the
 ancient machinery. The opened chamber's Heart Terminal reveals the final
 archive sequence.
+
+## Threats
+
+In the Heart chamber, a shadow can track nearby movement and Bolometer pulses.
+Watch for its warning, use the sensor to read its unclassified return, and move
+before it closes in. Its strike drains device energy, but it retreats afterward.
+The chamber also gives a pressure warning before each non-lethal wind surge;
+moving platforms sway during the release.
