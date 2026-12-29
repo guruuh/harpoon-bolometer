@@ -86,6 +86,12 @@ const bolometer = {
     { id: "deep-heart", x: 7480, y: 236, intensity: 96, radius: 185, phase: 4.6, name: "DEEP HEART", strength: "HIGH", discovered: false },
     { id: "false-wake", x: 5840, y: 310, intensity: 74, radius: 145, phase: 2.5, name: "FALSE WAKE", strength: "MEDIUM", discovered: false },
     { id: "dead-bell", x: 7040, y: 230, intensity: 83, radius: 150, phase: 5.4, name: "DEAD BELL", strength: "HIGH", discovered: false },
+    { id: "storm-low", x: 8330, y: 266, intensity: 38, radius: 150, phase: 0.6, name: "STORM LOW", strength: "LOW", discovered: false },
+    { id: "storm-bridge", x: 9200, y: 244, intensity: 59, radius: 160, phase: 1.9, name: "BRIDGE RETURN", strength: "MEDIUM", discovered: false },
+    { id: "storm-coil", x: 9940, y: 258, intensity: 81, radius: 175, phase: 3.1, name: "LIVE COIL", strength: "HIGH", discovered: false },
+    { id: "storm-heart-l4", x: 10980, y: 230, intensity: 98, radius: 190, phase: 4.5, name: "CHAMBER HEART", strength: "HIGH", discovered: false },
+    { id: "wind-ghost", x: 9600, y: 222, intensity: 76, radius: 145, phase: 2.7, name: "WIND GHOST", strength: "HIGH", discovered: false },
+    { id: "pressure-false", x: 10420, y: 276, intensity: 68, radius: 150, phase: 5.2, name: "FALSE PRESSURE", strength: "MEDIUM", discovered: false },
   ],
 };
 
@@ -118,6 +124,17 @@ const puzzles = {
     passageOpen: false,
     chamberOpen: false,
   },
+  storm: {
+    expectedSensors: ["storm-low", "storm-bridge", "storm-coil", "storm-heart-l4"],
+    entered: [],
+    solved: false,
+    expectedTethers: ["storm-mooring", "lightning-rod", "pressure-gate"],
+    tethers: [],
+    shieldStable: false,
+    chamberOpen: false,
+    exitOpen: false,
+    complete: false,
+  },
 };
 
 const tutorial = {
@@ -141,15 +158,27 @@ const tutorialSteps = [
 ];
 
 const world = {
-  width: 8100,
+  width: 12000,
   height: HEIGHT,
   cameraX: 0,
   level2Start: 2600,
   level3Start: 5100,
+  level4Start: 8100,
   forgottenPassageX: 7120,
+  stormExitX: 11400,
+  stormGoalX: 11820,
   level2Unlocked: false,
   level3Unlocked: false,
+  level4Unlocked: false,
   currentLevel: 1,
+  unknownPresence: {
+    nextAt: 0,
+    visibleUntil: 0,
+    afterimageUntil: 0,
+    x: 0,
+    y: 0,
+    glances: 0,
+  },
   wind: {
     direction: 1,
     intensity: 0,
@@ -176,6 +205,12 @@ const world = {
     { id: "token-17", x: 6660, y: 305, baseY: 305, speed: 42, phase: 5.2, energy: 22, hidden: false, discovered: true, collected: false },
     { id: "token-18", x: 6990, y: 402, baseY: 402, speed: 35, phase: 0.6, energy: 22, hidden: false, discovered: true, collected: false },
     { id: "token-19", x: 7730, y: 402, baseY: 402, speed: 32, phase: 3.6, energy: 22, hidden: false, discovered: true, collected: false },
+    { id: "token-20", x: 8260, y: 402, baseY: 402, speed: 36, phase: 0.9, energy: 24, hidden: false, discovered: true, collected: false },
+    { id: "token-21", x: 8820, y: 350, baseY: 350, speed: 48, phase: 2.3, energy: 24, hidden: false, discovered: true, collected: false },
+    { id: "token-22", x: 9340, y: 402, baseY: 402, speed: 38, phase: 3.7, energy: 24, hidden: false, discovered: true, collected: false },
+    { id: "token-23", x: 10020, y: 402, baseY: 402, speed: 50, phase: 5.1, energy: 24, hidden: false, discovered: true, collected: false },
+    { id: "token-24", x: 10760, y: 286, baseY: 286, speed: 42, phase: 1.4, energy: 24, hidden: false, discovered: true, collected: false },
+    { id: "token-25", x: 11700, y: 402, baseY: 402, speed: 35, phase: 4.4, energy: 24, hidden: false, discovered: true, collected: false },
     { id: "cache-01", x: 550, y: 226, baseY: 226, speed: 10, phase: 0.8, energy: 34, hidden: true, discovered: false, collected: false },
     { id: "cache-02", x: 1120, y: 206, baseY: 206, speed: 12, phase: 2.7, energy: 34, hidden: true, discovered: false, collected: false },
     { id: "cache-03", x: 1650, y: 230, baseY: 230, speed: 9, phase: 4.4, energy: 34, hidden: true, discovered: false, collected: false },
@@ -183,6 +218,8 @@ const world = {
     { id: "cache-05", x: 4180, y: 205, baseY: 205, speed: 16, phase: 3.8, energy: 42, hidden: true, discovered: false, collected: false },
     { id: "cache-06", x: 5840, y: 230, baseY: 230, speed: 13, phase: 1.7, energy: 46, hidden: true, discovered: false, collected: false },
     { id: "cache-07", x: 7310, y: 220, baseY: 220, speed: 11, phase: 4.7, energy: 46, hidden: true, discovered: false, collected: false },
+    { id: "cache-08", x: 9610, y: 214, baseY: 214, speed: 17, phase: 2.1, energy: 50, hidden: true, discovered: false, collected: false },
+    { id: "cache-09", x: 11280, y: 184, baseY: 184, speed: 14, phase: 5.6, energy: 50, hidden: true, discovered: false, collected: false },
   ],
   anchors: [
     { id: "dock", x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
@@ -197,6 +234,10 @@ const world = {
     { id: "broken-crank", level: 3, x: 6260, y: 252, radius: 78, mechanism: "BROKEN CRANK" },
     { id: "bell-line", level: 3, x: 6860, y: 254, radius: 82, mechanism: "BELL LINE" },
     { id: "buried-relay", level: 3, x: 7500, y: 240, radius: 88, mechanism: "BURIED RELAY" },
+    { id: "storm-mooring", level: 4, x: 8410, y: 272, radius: 82, mechanism: "STORM MOORING" },
+    { id: "lightning-rod", level: 4, x: 9270, y: 258, radius: 86, mechanism: "LIGHTNING ROD" },
+    { id: "pressure-gate", level: 4, x: 10150, y: 250, radius: 90, mechanism: "PRESSURE GATE" },
+    { id: "eye-relay", level: 4, x: 11120, y: 238, radius: 96, mechanism: "EYE RELAY" },
   ],
   platforms: [
     { x: 0, y: 440, w: 760, h: 100 },
@@ -231,11 +272,31 @@ const world = {
     { x: 6500, y: 318, w: 170, h: 18 },
     { x: 6820, y: 306, w: 190, h: 18 },
     { x: 7290, y: 300, w: 190, h: 18 },
+    { x: 8100, y: 440, w: 480, h: 100 },
+    { x: 9000, y: 440, w: 490, h: 100 },
+    { x: 9800, y: 440, w: 500, h: 100 },
+    { x: 10650, y: 440, w: 550, h: 100 },
+    { x: 11200, y: 440, w: 200, h: 100 },
+    { x: 11400, y: 440, w: 600, h: 100 },
+    { x: 8260, y: 330, w: 180, h: 18 },
+    { x: 9080, y: 304, w: 190, h: 18 },
+    { x: 9870, y: 312, w: 180, h: 18 },
+    { x: 10560, y: 300, w: 190, h: 18 },
+    { x: 11050, y: 282, w: 180, h: 18 },
   ],
   movingPlatforms: [
     { id: "west-dolly", x: 5790, y: 380, w: 150, h: 16, baseX: 5790, baseY: 380, axis: "x", range: 180, speed: 0.0007, phase: 0.7, dx: 0, dy: 0 },
     { id: "lift-car", x: 6600, y: 350, w: 140, h: 16, baseX: 6600, baseY: 350, axis: "y", range: 48, speed: 0.001, phase: 2.2, dx: 0, dy: 0 },
     { id: "relic-car", x: 7280, y: 368, w: 140, h: 16, baseX: 7280, baseY: 368, axis: "x", range: 80, speed: 0.0008, phase: 1.9, dx: 0, dy: 0 },
+    { id: "storm-sled", level: 4, x: 8710, y: 378, w: 140, h: 16, baseX: 8710, baseY: 378, axis: "x", range: 150, speed: 0.0012, phase: 0.8, windSway: 14, dx: 0, dy: 0 },
+    { id: "surge-lift", level: 4, x: 9650, y: 360, w: 140, h: 16, baseX: 9650, baseY: 360, axis: "y", range: 50, speed: 0.0015, phase: 2.5, windSway: 0, dx: 0, dy: 0 },
+    { id: "eye-bridge", level: 4, x: 10490, y: 378, w: 140, h: 16, baseX: 10490, baseY: 378, axis: "x", range: 160, speed: 0.0014, phase: 4.2, windSway: 18, dx: 0, dy: 0 },
+    { id: "storm-cage", level: 4, x: 11240, y: 366, w: 150, h: 16, baseX: 11240, baseY: 366, axis: "x", range: 110, speed: 0.0017, phase: 1.2, windSway: 22, dx: 0, dy: 0 },
+  ],
+  stormHazards: [
+    { id: "arc-west", x: 8870, y: 318, w: 48, h: 122, period: 5100, phase: 600, warning: 1650, active: 720, cooldownUntil: 0 },
+    { id: "arc-mid", x: 10030, y: 310, w: 54, h: 130, period: 4700, phase: 1900, warning: 1500, active: 760, cooldownUntil: 0 },
+    { id: "arc-east", x: 10890, y: 300, w: 62, h: 140, period: 5400, phase: 3300, warning: 1800, active: 820, cooldownUntil: 0 },
   ],
 };
 
@@ -577,9 +638,11 @@ function updateWind(dt, time) {
   );
   const stormExposure = 0.22 + Math.min(1, player.x / 700) * 0.78;
   world.wind.intensity =
-    world.currentLevel === 2
-      ? Math.min(1, regionalIntensity * 1.35)
-      : regionalIntensity * stormExposure;
+    world.currentLevel === 4
+      ? Math.min(1, 0.72 + regionalIntensity * 0.24 + world.wind.gust * 0.12)
+      : world.currentLevel === 2
+        ? Math.min(1, regionalIntensity * 1.35)
+        : regionalIntensity * stormExposure;
 
   for (const token of world.energyTokens) {
     if (token.collected) continue;
@@ -736,17 +799,37 @@ function updatePlayer(dt, time) {
   player.x = Math.max(0, Math.min(worldLimit - player.w, player.x));
   const previousLevel = world.currentLevel;
   world.currentLevel =
-    world.level3Unlocked && player.x >= world.level3Start
-      ? 3
-      : world.level2Unlocked && player.x >= world.level2Start
-        ? 2
-        : 1;
-  if (world.currentLevel !== previousLevel && world.currentLevel === 3) {
+    world.level4Unlocked && player.x >= world.level4Start
+      ? 4
+      : world.level3Unlocked && player.x >= world.level3Start
+        ? 3
+        : world.level2Unlocked && player.x >= world.level2Start
+          ? 2
+          : 1;
+  if (world.currentLevel !== previousLevel && world.currentLevel === 4) {
+    tutorial.active = false;
+    world.unknownPresence.nextAt = time + 3200;
+    world.unknownPresence.visibleUntil = 0;
+    world.unknownPresence.afterimageUntil = 0;
+    world.unknownPresence.glances = 0;
+    showMessage("LEVEL 4 // STORM CHAMBER");
+  } else if (world.currentLevel !== previousLevel && world.currentLevel === 3) {
     tutorial.active = false;
     showMessage("LEVEL 3 // THE FORGOTTEN DOCK");
   } else if (world.currentLevel !== previousLevel && world.currentLevel === 2) {
     tutorial.active = false;
     showMessage("LEVEL 2 // MULTI-NODE DOCK");
+  }
+  updateUnknownPresence(time);
+  if (
+    world.currentLevel === 4 &&
+    puzzles.storm.exitOpen &&
+    player.x >= world.stormGoalX &&
+    !puzzles.storm.complete
+  ) {
+    puzzles.storm.complete = true;
+    showMessage("STORM EYE // SIGNAL SILENCED");
+    playTone(390, 1.2, 0.06, "sine");
   }
   if (tutorial.active && tutorial.step === "move" && direction !== 0) {
     tutorial.moveDistance += Math.abs(player.x - previousX);
@@ -759,6 +842,7 @@ function updatePlayer(dt, time) {
   player.grounded = false;
   player.ridingPlatform = null;
   resolveVerticalCollisions();
+  checkStormHazards(time);
   if (player.y > HEIGHT + 180) resetPlayer();
 
   if (player.grounded && Math.abs(player.vx) > 12) {
@@ -768,12 +852,11 @@ function updatePlayer(dt, time) {
   }
 
   const cameraWorldLimit =
-    world.currentLevel === 3 && !puzzles.forgotten.passageOpen
-      ? Math.max(
-          getWorldLimit(),
-          world.forgottenPassageX + WIDTH * 0.62,
-        )
-      : getWorldLimit();
+    world.currentLevel === 4 && !puzzles.storm.exitOpen
+      ? Math.max(getWorldLimit(), world.stormExitX + WIDTH * 0.62)
+      : world.currentLevel === 3 && !puzzles.forgotten.passageOpen
+        ? Math.max(getWorldLimit(), world.forgottenPassageX + WIDTH * 0.62)
+        : getWorldLimit();
   const targetCamera = player.x - WIDTH * 0.38;
   world.cameraX +=
     (Math.max(0, Math.min(cameraWorldLimit - WIDTH, targetCamera)) -
@@ -793,9 +876,13 @@ function getWorldLimit() {
     ? world.level2Start
     : !world.level3Unlocked
       ? world.level3Start
-      : world.width;
+      : !world.level4Unlocked
+        ? world.level4Start
+        : world.width;
   if (world.currentLevel === 3 && !puzzles.forgotten.passageOpen) {
     limit = Math.min(limit, world.forgottenPassageX);
+  } else if (world.currentLevel === 4 && !puzzles.storm.exitOpen) {
+    limit = Math.min(limit, world.stormExitX);
   }
   return limit;
 }
@@ -805,7 +892,16 @@ function updateMovingPlatforms(time) {
     const previousX = platform.x;
     const previousY = platform.y;
     const offset = Math.sin(time * platform.speed + platform.phase) * platform.range;
-    platform.x = platform.baseX + (platform.axis === "x" ? offset : 0);
+    const windSway =
+      platform.level === 4
+        ? world.wind.direction *
+          world.wind.intensity *
+          (platform.windSway || 0) *
+          Math.sin(time * 0.003 + platform.phase)
+        : 0;
+    platform.x =
+      platform.baseX +
+      (platform.axis === "x" ? offset + windSway : 0);
     platform.y = platform.baseY + (platform.axis === "y" ? offset : 0);
     platform.dx = platform.x - previousX;
     platform.dy = platform.y - previousY;
@@ -813,6 +909,61 @@ function updateMovingPlatforms(time) {
       player.x += platform.dx;
       player.y += platform.dy;
     }
+  }
+}
+
+function updateUnknownPresence(time) {
+  const presence = world.unknownPresence;
+  if (world.currentLevel !== 4) return;
+  if (presence.nextAt === 0) {
+    presence.nextAt = time + 3200;
+    return;
+  }
+  if (time < presence.nextAt) return;
+
+  const side = Math.random() < 0.5 ? -1 : 1;
+  presence.x = player.x + side * (280 + Math.random() * 240);
+  presence.y = 258 + Math.random() * 78;
+  presence.visibleUntil = time + 750 + Math.random() * 550;
+  presence.afterimageUntil = presence.visibleUntil + 1450;
+  presence.glances += 1;
+  presence.nextAt = time + 5400 + Math.random() * 4800;
+  state.lastScareZone = "storm-chamber";
+  playTone(52 + Math.random() * 16, 1.8, 0.035, "triangle");
+  playTone(88, 0.55, 0.018, "sine", 0.28);
+  if (presence.glances === 1 || presence.glances % 3 === 0) {
+    showMessage("UNTRACKED MASS // RANGE UNSTABLE");
+  }
+}
+
+function stormHazardState(hazard, time) {
+  const phase = (time + hazard.phase) % hazard.period;
+  if (phase < hazard.warning) return "warning";
+  if (phase < hazard.warning + hazard.active) return "active";
+  return "idle";
+}
+
+function checkStormHazards(time) {
+  if (world.currentLevel !== 4) return;
+  for (const hazard of world.stormHazards) {
+    if (
+      time < hazard.cooldownUntil ||
+      stormHazardState(hazard, time) !== "active" ||
+      !overlap(player, hazard)
+    ) {
+      continue;
+    }
+
+    hazard.cooldownUntil = time + 1800;
+    player.vx = -world.wind.direction * 270;
+    player.vy = -290;
+    player.grounded = false;
+    player.ridingPlatform = null;
+    bolometer.energy = Math.max(0, bolometer.energy - 24);
+    state.shake = Math.max(state.shake, 7);
+    showMessage("ARC SURGE // DEVICE ENERGY LOST");
+    playTone(96, 0.42, 0.045, "square");
+    break;
   }
 }
 
@@ -849,11 +1000,13 @@ function overlap(a, b) {
 function resetPlayer() {
   const checkpointLevel = world.currentLevel;
   player.x =
-    checkpointLevel === 3
-      ? world.level3Start + 35
-      : checkpointLevel === 2
-        ? world.level2Start + 35
-        : 170;
+    checkpointLevel === 4
+      ? world.level4Start + 35
+      : checkpointLevel === 3
+        ? world.level3Start + 35
+        : checkpointLevel === 2
+          ? world.level2Start + 35
+          : 170;
   player.y = 386;
   player.vx = 0;
   player.vy = 0;
@@ -895,6 +1048,25 @@ function resetPlayer() {
     puzzles.forgotten.powerRestored = false;
     puzzles.forgotten.passageOpen = false;
     puzzles.forgotten.chamberOpen = false;
+    world.level4Unlocked = false;
+    puzzles.storm.entered = [];
+    puzzles.storm.solved = false;
+    puzzles.storm.tethers = [];
+    puzzles.storm.shieldStable = false;
+    puzzles.storm.chamberOpen = false;
+    puzzles.storm.exitOpen = false;
+    puzzles.storm.complete = false;
+    world.unknownPresence.nextAt = 0;
+    world.unknownPresence.visibleUntil = 0;
+    world.unknownPresence.afterimageUntil = 0;
+    world.unknownPresence.glances = 0;
+    world.stormHazards.forEach((hazard) => {
+      hazard.cooldownUntil = 0;
+    });
+  } else if (checkpointLevel === 4) {
+    world.unknownPresence.visibleUntil = 0;
+    world.unknownPresence.afterimageUntil = 0;
+    world.unknownPresence.nextAt = performance.now() + 3200;
   }
   world.cameraX = Math.max(0, player.x - WIDTH * 0.38);
   showMessage("RETURNED TO CHECKPOINT");
@@ -940,11 +1112,18 @@ function activateSensor() {
     recordHeatSequence(source);
     playTone(source.intensity > 80 ? 260 : source.intensity > 55 ? 185 : 150, 0.7, 0.07, "sine");
   } else {
-    bolometer.heat = calculateAmbientHeat();
+    const unknownSignal = calculateUnknownPresenceSignal();
+    bolometer.heat = Math.max(calculateAmbientHeat(), unknownSignal);
     bolometer.scanConfidence = Math.round(bolometer.heat * 0.35);
-    bolometer.sensorReading = `NO SIGNAL // ${bolometer.heat}%`;
-    bolometer.sensorStatus = "SCAN CLEAR";
-    showMessage("NO CONFIRMED HEAT SOURCE");
+    if (unknownSignal >= 18) {
+      bolometer.sensorReading = `UNCLASSIFIED MASS // ${unknownSignal}%`;
+      bolometer.sensorStatus = "UNKNOWN RETURN";
+      showMessage("UNTRACKED RETURN // NO SIGNATURE");
+    } else {
+      bolometer.sensorReading = `NO SIGNAL // ${bolometer.heat}%`;
+      bolometer.sensorStatus = "SCAN CLEAR";
+      showMessage("NO CONFIRMED HEAT SOURCE");
+    }
   }
   playTone(220, 0.15, 0.06, "sine");
   playTone(110, 0.65, 0.045, "triangle", 0.12);
@@ -1199,7 +1378,7 @@ function drawHangingCables(time) {
   context.save();
   context.strokeStyle = "rgba(55, 66, 62, 0.9)";
   context.lineWidth = 3;
-  for (let i = 0; i < 21; i++) {
+  for (let i = 0; i < 31; i++) {
     const x = 170 + i * 390 - world.cameraX * 0.22;
     const sway =
       world.wind.direction *
@@ -1375,6 +1554,103 @@ function drawMovingPlatforms(time) {
   }
 }
 
+function drawStormHazards(time) {
+  if (world.currentLevel !== 4) return;
+  for (const hazard of world.stormHazards) {
+    const phase = stormHazardState(hazard, time);
+    context.save();
+    context.fillStyle = "rgba(17, 22, 20, 0.88)";
+    context.fillRect(hazard.x - 10, hazard.y - 28, hazard.w + 20, hazard.h + 28);
+    context.strokeStyle =
+      phase === "active"
+        ? "rgba(205, 219, 211, 0.84)"
+        : phase === "warning"
+          ? "rgba(189, 164, 133, 0.68)"
+          : "rgba(83, 98, 90, 0.55)";
+    context.lineWidth = phase === "active" ? 2.5 : 1.5;
+    context.strokeRect(hazard.x - 10.5, hazard.y - 28.5, hazard.w + 21, hazard.h + 29);
+    context.fillStyle =
+      phase === "active"
+        ? "rgba(205, 219, 211, 0.82)"
+        : phase === "warning"
+          ? "rgba(200, 165, 127, 0.75)"
+          : "rgba(83, 98, 90, 0.38)";
+    context.fillRect(hazard.x + hazard.w * 0.5 - 4, hazard.y - 22, 8, 5);
+
+    if (phase === "active") {
+      const glow = context.createRadialGradient(
+        hazard.x + hazard.w * 0.5,
+        hazard.y + hazard.h * 0.5,
+        4,
+        hazard.x + hazard.w * 0.5,
+        hazard.y + hazard.h * 0.5,
+        90,
+      );
+      glow.addColorStop(0, "rgba(193, 212, 201, 0.28)");
+      glow.addColorStop(1, "rgba(193, 212, 201, 0)");
+      context.fillStyle = glow;
+      context.fillRect(hazard.x - 70, hazard.y - 20, hazard.w + 140, hazard.h + 40);
+      context.strokeStyle = "rgba(218, 229, 221, 0.86)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(hazard.x + hazard.w * 0.5, hazard.y - 4);
+      context.lineTo(hazard.x + 8, hazard.y + 30);
+      context.lineTo(hazard.x + hazard.w - 12, hazard.y + 58);
+      context.lineTo(hazard.x + 9, hazard.y + 86);
+      context.lineTo(hazard.x + hazard.w * 0.5, hazard.y + hazard.h + 8);
+      context.stroke();
+    } else if (phase === "warning") {
+      context.fillStyle = "rgba(204, 173, 133, 0.7)";
+      context.font = "700 7px 'Segoe UI', sans-serif";
+      context.textAlign = "center";
+      context.fillText("ARC WARNING", hazard.x + hazard.w * 0.5, hazard.y - 34);
+    }
+    context.restore();
+  }
+}
+
+function drawUnknownPresence(time) {
+  const presence = world.unknownPresence;
+  if (
+    world.currentLevel !== 4 ||
+    time > presence.afterimageUntil
+  ) {
+    return;
+  }
+  const visible = time <= presence.visibleUntil;
+  const fade = visible
+    ? 0.2 + Math.sin(time * 0.018) * 0.045
+    : 0.11 * (1 - (time - presence.visibleUntil) / 1450);
+  context.save();
+  context.translate(presence.x, presence.y);
+  context.globalAlpha = Math.max(0, fade);
+  context.shadowColor = "rgba(198, 214, 206, 0.55)";
+  context.shadowBlur = visible ? 18 : 8;
+  context.fillStyle = "#020404";
+  context.beginPath();
+  context.ellipse(0, -38, 12, 17, 0.08, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.moveTo(-9, -25);
+  context.quadraticCurveTo(-25, 4, -15, 34);
+  context.lineTo(-7, 14);
+  context.lineTo(1, 43);
+  context.lineTo(8, 9);
+  context.lineTo(17, 33);
+  context.quadraticCurveTo(22, -5, 8, -26);
+  context.closePath();
+  context.fill();
+  context.strokeStyle = "rgba(3, 5, 5, 0.9)";
+  context.lineWidth = 4;
+  context.beginPath();
+  context.moveTo(-8, -12);
+  context.lineTo(-30, 18);
+  context.moveTo(8, -10);
+  context.lineTo(29, 12);
+  context.stroke();
+  context.restore();
+}
+
 function drawSteam(time) {
   context.save();
   context.fillStyle = "rgba(178, 191, 185, 0.09)";
@@ -1401,13 +1677,16 @@ function industrialLightLevel(time, index) {
 
 function drawIndustrialLights(time) {
   context.save();
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     const x = 170 + i * 500 - world.cameraX;
     const y = 170 + (i % 2) * 46;
     const level =
       player.x < 700 && i < 2
         ? 0.52
-        : industrialLightLevel(time, i);
+        : world.currentLevel === 4 &&
+            Math.sin(time * 0.006 + i * 1.9) > 0.76
+          ? 0.06
+          : industrialLightLevel(time, i);
     context.fillStyle = `rgba(173, 191, 182, ${0.32 * level})`;
     context.fillRect(x - 18, y - 3, 36, 5);
 
@@ -1477,7 +1756,12 @@ function drawChamberVisibility(time) {
   context.fillRect(0, 0, WIDTH, HEIGHT);
   context.globalCompositeOperation = "destination-out";
 
-  const radius = (world.currentLevel === 3 ? 94 : 122) * movementPulse;
+  const radius =
+    (world.currentLevel === 4
+      ? 76
+      : world.currentLevel === 3
+        ? 94
+        : 122) * movementPulse;
   const lamp = context.createRadialGradient(screenX, screenY, 12, screenX, screenY, radius);
   lamp.addColorStop(0, "rgba(0, 0, 0, 0.98)");
   lamp.addColorStop(0.55, "rgba(0, 0, 0, 0.72)");
@@ -1548,7 +1832,8 @@ function drawWindParticles(time) {
   context.save();
   context.strokeStyle = `rgba(190, 205, 198, ${0.08 + world.wind.intensity * 0.18})`;
   context.lineWidth = 1;
-  for (let i = 0; i < 30; i++) {
+  const particleCount = world.currentLevel === 4 ? 50 : 30;
+  for (let i = 0; i < particleCount; i++) {
     const rawX = i * 83 + time * velocity;
     const x = ((rawX % (WIDTH + 120)) + (WIDTH + 120)) % (WIDTH + 120) - 60;
     const y = (i * 47 + 29) % (HEIGHT - 100) + 28;
@@ -1725,7 +2010,7 @@ function drawWorld(time) {
   context.translate(-world.cameraX * 0.28, 0);
   context.globalAlpha = 0.16;
   context.fillStyle = "#1b2522";
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 30; i++) {
     const x = i * 420 - 180;
     context.fillRect(x, 205 + (i % 3) * 38, 230, 235);
     context.fillRect(x + 45, 168 + (i % 3) * 38, 110, 272);
@@ -1776,6 +2061,13 @@ function drawWorld(time) {
     puzzles.forgotten.passageOpen,
   );
   drawDarkChamber(7300, 180, 300, 260, puzzles.forgotten.chamberOpen);
+  drawMechanicalDoor(8100, 440, time, world.level4Unlocked);
+  drawDarkChamber(8170, 188, 270, 252, false);
+  drawDarkChamber(9000, 190, 230, 250, false);
+  drawDarkChamber(9800, 184, 280, 256, puzzles.storm.shieldStable);
+  drawDarkChamber(10560, 188, 250, 252, puzzles.storm.chamberOpen);
+  drawMechanicalDoor(world.stormExitX, 440, time, puzzles.storm.exitOpen);
+  drawDarkChamber(11480, 180, 330, 260, puzzles.storm.exitOpen);
 
   context.save();
   context.textAlign = "center";
@@ -1808,6 +2100,26 @@ function drawWorld(time) {
     world.forgottenPassageX,
     282,
   );
+  context.fillStyle = world.level4Unlocked
+    ? "rgba(191, 210, 201, 0.72)"
+    : "rgba(137, 151, 145, 0.58)";
+  context.fillText(
+    world.level4Unlocked
+      ? "LEVEL 4 // STORM CHAMBER"
+      : "SEALED // OPEN THE LAST WATCH ROOM",
+    8370,
+    282,
+  );
+  context.fillStyle = puzzles.storm.exitOpen
+    ? "rgba(210, 220, 214, 0.82)"
+    : "rgba(137, 151, 145, 0.6)";
+  context.fillText(
+    puzzles.storm.exitOpen
+      ? "STORM EYE // EXIT OPEN"
+      : "STORM EXIT // SHIELD + EYE RELAY",
+    world.stormExitX,
+    282,
+  );
   context.restore();
 
   drawBrokenMachinery(5370, 412, time, 0.4);
@@ -1817,6 +2129,13 @@ function drawWorld(time) {
   drawStoryPlaque(5160, 236, "SHIFT 09 // NIGHT WATCH", "NO CREW DEPARTURE WAS LOGGED");
   drawStoryPlaque(6000, 226, "MAINTENANCE NOTE 441", "THE MACHINERY STARTS BY ITSELF");
   drawStoryPlaque(6780, 226, "BELL PROTOCOL", "DO NOT ANSWER THE THIRD RING");
+  drawBrokenMachinery(8340, 412, time, 0.7);
+  drawBrokenMachinery(9240, 412, time, 2.5);
+  drawBrokenMachinery(10020, 412, time, 4.2);
+  drawBrokenMachinery(10900, 412, time, 5.8);
+  drawStoryPlaque(8120, 226, "WATCH LOG // LAST CONTACT", "THE THING MOVES IN THE BLACKOUT");
+  drawStoryPlaque(9790, 218, "STORM SHIELD // FAILING", "FOUR SIGNALS. THREE WINCH LINES.");
+  drawStoryPlaque(10640, 224, "EYE RELAY // DO NOT LOOK BACK", "IT STANDS WHERE THE LIGHT ENDS");
 
   context.fillStyle = "#1a2220";
   context.fillRect(0, 412, world.width, 28);
@@ -1835,6 +2154,8 @@ function drawWorld(time) {
     }
   }
   drawMovingPlatforms(time);
+  drawStormHazards(time);
+  drawUnknownPresence(time);
 
   drawSuspendedBridge(760, 424, 60, time, 0);
   drawSuspendedBridge(1340, 424, 70, time, 1.4);
@@ -1862,6 +2183,11 @@ function drawWorld(time) {
     6450,
     6950,
     7380,
+    8200,
+    9020,
+    9880,
+    10680,
+    11450,
   ]) {
     context.beginPath();
     context.moveTo(x - 32, 0);
@@ -2013,6 +2339,10 @@ function detectHeatSource() {
 }
 
 function recordHeatSequence(source) {
+  if (world.currentLevel === 4) {
+    recordStormSequence(source);
+    return;
+  }
   if (world.currentLevel === 3) {
     recordForgottenSequence(source);
     return;
@@ -2091,6 +2421,31 @@ function recordForgottenSequence(source) {
   }
 }
 
+function recordStormSequence(source) {
+  const storm = puzzles.storm;
+  if (storm.solved) return;
+  const expected = storm.expectedSensors[storm.entered.length];
+  if (source.id !== expected) {
+    storm.entered = [];
+    showMessage("PHASE LOST // RESTART AT STORM LOW");
+    playTone(62, 0.8, 0.06, "sawtooth");
+    return;
+  }
+
+  storm.entered.push(source.id);
+  if (storm.entered.length === storm.expectedSensors.length) {
+    storm.solved = true;
+    const milestone = evaluateStormProgress();
+    showMessage(milestone || "STORM SIGNAL PATTERN LOCKED");
+    playTone(248, 1.2, 0.07, "sine");
+  } else {
+    const next = storm.expectedSensors[storm.entered.length];
+    showMessage(
+      `STORM PHASE ${storm.entered.length}/4 // NEXT ${next.toUpperCase()}`,
+    );
+  }
+}
+
 function evaluatePuzzleProgress() {
   const hadPower = puzzles.powerRestored;
   const hadFirstDoor = puzzles.firstDoorOpen;
@@ -2140,14 +2495,56 @@ function evaluateForgottenProgress() {
   forgotten.passageOpen = forgotten.powerRestored && forgotten.solved;
   forgotten.chamberOpen =
     forgotten.passageOpen && forgotten.nodes.includes("buried-relay");
+  world.level4Unlocked = forgotten.chamberOpen;
   if (!hadChamber && forgotten.chamberOpen) return "LAST WATCH ROOM OPEN";
   if (!hadPassage && forgotten.passageOpen) return "HIDDEN PASSAGE REVEALED";
   if (!hadPower && forgotten.powerRestored) return "FORGOTTEN MACHINERY POWERED";
   return "";
 }
 
+function evaluateStormProgress() {
+  const storm = puzzles.storm;
+  const hadShield = storm.shieldStable;
+  const hadExit = storm.exitOpen;
+  storm.shieldStable =
+    storm.solved &&
+    storm.expectedTethers.every((id, index) => storm.tethers[index] === id);
+  storm.chamberOpen = storm.shieldStable;
+  storm.exitOpen =
+    storm.chamberOpen && storm.tethers.includes("eye-relay");
+  if (!hadExit && storm.exitOpen) return "STORM EXIT // EYE RELAY OPEN";
+  if (!hadShield && storm.shieldStable) return "STORM SHIELD STABILIZED";
+  return "";
+}
+
 function engagePuzzleNode(anchor) {
   if (!bolometer.mechanismActive) return "";
+  if (anchor.level === 4) {
+    const storm = puzzles.storm;
+    if (storm.tethers.includes(anchor.id)) {
+      return `${anchor.mechanism} ALREADY LINKED`;
+    }
+    if (anchor.id === "eye-relay" && !storm.shieldStable) {
+      return "EYE RELAY NEEDS THE SIGNAL AND THREE LINES";
+    }
+
+    const nextTether = storm.expectedTethers[storm.tethers.length];
+    if (
+      (nextTether && anchor.id !== nextTether) ||
+      (!nextTether && anchor.id !== "eye-relay")
+    ) {
+      storm.tethers = [];
+      evaluateStormProgress();
+      return "TETHER ORDER LOST // START AT WEST MOORING";
+    }
+
+    storm.tethers.push(anchor.id);
+    const milestone = evaluateStormProgress();
+    if (milestone) return milestone;
+    return nextTether
+      ? `STORM LINE ${storm.tethers.length}/3 CONNECTED`
+      : "EYE RELAY LINKED";
+  }
   if (anchor.level === 3) {
     const forgotten = puzzles.forgotten;
     if (forgotten.nodes.includes(anchor.id)) {
@@ -2195,6 +2592,30 @@ function engagePuzzleNode(anchor) {
   return `CHAMBER NODE ${puzzles.winchNodes.length}/4 LINKED // SEQUENCE REQUIRED`;
 }
 
+function calculateUnknownPresenceSignal() {
+  const presence = world.unknownPresence;
+  if (
+    world.currentLevel !== 4 ||
+    performance.now() > presence.visibleUntil
+  ) {
+    return 0;
+  }
+  const aim = getBolometerAim();
+  const dx = presence.x - aim.originX;
+  const dy = presence.y - aim.originY;
+  const distance = Math.hypot(dx, dy);
+  if (distance > 430) return 0;
+  const targetAngle = Math.atan2(dy, dx);
+  let angleDifference = Math.abs(targetAngle - aim.angle);
+  angleDifference = Math.atan2(
+    Math.sin(angleDifference),
+    Math.cos(angleDifference),
+  );
+  const alignment = Math.max(0, 1 - Math.abs(angleDifference) / 0.8);
+  const proximity = Math.max(0, 1 - distance / 430);
+  return Math.round(86 * alignment * proximity);
+}
+
 function calculateAmbientHeat() {
   const aim = getBolometerAim();
   let heat = 4 + Math.sin(performance.now() * 0.0017) * 3;
@@ -2214,6 +2635,7 @@ function calculateAmbientHeat() {
       heat = Math.max(heat, target.intensity * alignment * proximity * 0.72);
     }
   }
+  heat = Math.max(heat, calculateUnknownPresenceSignal());
   return Math.round(Math.max(0, Math.min(100, heat)));
 }
 
@@ -2324,22 +2746,25 @@ function drawSensor(time) {
 
 function drawWinchCable(time) {
   for (const anchor of world.anchors) {
+    const stormLinked =
+      anchor.level === 4 && puzzles.storm.tethers.includes(anchor.id);
+    const selected = bolometer.tetherAnchor === anchor;
     context.save();
     context.fillStyle =
-      bolometer.tetherAnchor === anchor
+      selected || stormLinked
         ? "rgba(191, 211, 201, 0.42)"
         : "rgba(110, 127, 119, 0.24)";
     context.beginPath();
     context.arc(anchor.x, anchor.y, 9, 0, Math.PI * 2);
     context.fill();
     context.strokeStyle =
-      bolometer.tetherAnchor === anchor ? "#aebfb6" : "#58665f";
+      selected || stormLinked ? "#aebfb6" : "#58665f";
     context.lineWidth = 2;
     context.beginPath();
     context.arc(anchor.x, anchor.y, 18, 0, Math.PI * 2);
     context.stroke();
 
-    if (bolometer.tetherAnchor === anchor) {
+    if (selected || stormLinked) {
       bolometer.winchRotation += bolometer.mechanismActive ? 0.16 : 0.025;
       context.save();
       context.translate(anchor.x, anchor.y);
@@ -2350,6 +2775,24 @@ function drawWinchCable(time) {
       context.restore();
     }
     context.restore();
+  }
+
+  for (const id of puzzles.storm.tethers) {
+    const anchor = world.anchors.find((value) => value.id === id);
+    if (!anchor) continue;
+    const hubX = id === "eye-relay" ? world.stormExitX : 10650;
+    const hubY = id === "eye-relay" ? 266 : 190;
+    context.strokeStyle = "rgba(185, 207, 196, 0.52)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(anchor.x, anchor.y);
+    context.quadraticCurveTo(
+      (anchor.x + hubX) * 0.5,
+      Math.min(anchor.y, hubY) - 30 + Math.sin(time * 0.003 + anchor.x) * 5,
+      hubX,
+      hubY,
+    );
+    context.stroke();
   }
 
   if (!bolometer.tetherAnchor) return;
@@ -2479,6 +2922,64 @@ function drawPuzzleHud() {
   context.fillStyle = "#87958f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "left";
+  if (world.currentLevel === 4) {
+    const storm = puzzles.storm;
+    context.fillText("LEVEL 4 // STORM CHAMBER", 42, 284);
+
+    context.fillStyle = "#26302d";
+    context.fillRect(42, 295, 176, 5);
+    context.fillStyle = storm.solved ? "#b8cbc1" : "#84958d";
+    context.fillRect(
+      42,
+      295,
+      176 * (storm.solved ? 1 : storm.entered.length / 4),
+      5,
+    );
+    context.fillStyle = "#aab7b1";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.fillText(
+      storm.solved
+        ? "STORM SIGNAL // LOCKED"
+        : `NEXT PHASE // ${storm.expectedSensors[storm.entered.length].toUpperCase()}`,
+      42,
+      315,
+    );
+    context.fillStyle = "#78867f";
+    context.font = "700 8px 'Segoe UI', sans-serif";
+    context.fillText("SCAN // LOW > BRIDGE > COIL > HEART", 42, 334);
+    context.fillText("LINES // MOOR > ROD > GATE", 42, 350);
+    context.fillStyle = storm.shieldStable ? "#b8cbc1" : "#68766f";
+    context.font = "700 9px 'Segoe UI', sans-serif";
+    context.fillText(
+      storm.shieldStable
+        ? "STORM SHIELD // STABLE"
+        : `SHIELD // ${Math.min(storm.tethers.length, 3)}/3 LINES + SIGNAL`,
+      42,
+      368,
+    );
+    context.fillStyle = storm.exitOpen ? "#d2d4ba" : "#68766f";
+    context.fillText(
+      storm.exitOpen ? "STORM EXIT // OPEN" : "EXIT // NEED SHIELD + EYE RELAY",
+      42,
+      386,
+    );
+    const presenceRecentlySeen =
+      performance.now() < world.unknownPresence.afterimageUntil;
+    context.fillStyle = presenceRecentlySeen ? "#bdc9c3" : "#68766f";
+    context.fillText(
+      presenceRecentlySeen
+        ? "UNKNOWN MASS // IN THE BLACKOUT"
+        : "UNKNOWN MASS // NO SIGNATURE",
+      42,
+      404,
+    );
+    context.fillStyle = "#56615c";
+    context.font = "500 7px 'Segoe UI', sans-serif";
+    context.fillText("LMB SCAN  //  RMB TETHER  //  E ENGAGE", 42, 414);
+    context.restore();
+    return;
+  }
+
   if (world.currentLevel === 3) {
     const forgotten = puzzles.forgotten;
     context.fillText("LEVEL 3 // FORGOTTEN SIGNAL", 42, 284);
