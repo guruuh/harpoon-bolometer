@@ -56,6 +56,12 @@ const bolometer = {
   heat: 0,
   pulse: 0,
   lockedTarget: null,
+  tetherState: "disconnected",
+  tetherAnchor: null,
+  tetherProgress: 0,
+  tension: 0,
+  mechanismActive: false,
+  winchRotation: 0,
   cableLength: 0,
   aimingAngle: 0,
   targets: [
@@ -69,6 +75,12 @@ const world = {
   width: 2600,
   height: HEIGHT,
   cameraX: 0,
+  anchors: [
+    { x: 520, y: 292, radius: 62, mechanism: "DOCK LATCH" },
+    { x: 1080, y: 270, radius: 68, mechanism: "ELEVATOR LOCK" },
+    { x: 1700, y: 260, radius: 72, mechanism: "ARCHIVE NODE" },
+    { x: 2180, y: 285, radius: 64, mechanism: "CHAMBER SEAL" },
+  ],
   platforms: [
     { x: 0, y: 440, w: 760, h: 100 },
     { x: 820, y: 440, w: 520, h: 100 },
@@ -362,7 +374,7 @@ function drawControls() {
     ["SHIFT", "Run"],
     ["SPACE", "Jump"],
     ["MOUSE", "Aim"],
-    ["LEFT CLICK", "Activate sensor"],
+    ["LEFT CLICK", "Sensor / Shoot tether"],
     ["E", "Interact"],
     ["R", "Reset device"],
   ];
@@ -484,6 +496,16 @@ function resetPlayer() {
   bolometer.heat = 0;
   bolometer.pulse = 0;
   bolometer.lockedTarget = null;
+  bolometer.tetherState = "disconnected";
+  bolometer.tetherAnchor = null;
+  bolometer.tetherProgress = 0;
+  bolometer.tension = 0;
+  bolometer.mechanismActive = false;
+  bolometer.tetherState = "disconnected";
+  bolometer.tetherAnchor = null;
+  bolometer.tetherProgress = 0;
+  bolometer.tension = 0;
+  bolometer.mechanismActive = false;
   bolometer.cableLength = 0;
   world.cameraX = 0;
   showMessage("RETURNED TO CHECKPOINT");
@@ -497,6 +519,10 @@ function jump() {
 }
 
 function activateSensor() {
+  if (bolometer.tetherState === "connected") {
+    disconnectTether();
+    return;
+  }
   if (bolometer.energy < 18) {
     showMessage("INSUFFICIENT DEVICE ENERGY");
     return;
@@ -514,6 +540,7 @@ function activateSensor() {
     bolometer.heat = calculateAmbientHeat();
     showMessage("NO CONFIRMED HEAT SOURCE");
   }
+  shootTether();
   playTone(220, 0.15, 0.06, "sine");
   playTone(110, 0.65, 0.045, "triangle", 0.12);
 }
@@ -529,6 +556,58 @@ function resetDevice() {
   player.sensorReady = true;
   showMessage("DEVICE RESET");
   playTone(160, 0.3, 0.025, "square");
+}
+
+function shootTether() {
+  if (bolometer.tetherState === "connected") {
+    disconnectTether();
+    return;
+  }
+
+  const aim = getBolometerAim();
+  let closest = null;
+  let closestDistance = Infinity;
+
+  for (const anchor of world.anchors) {
+    const dx = anchor.x - aim.originX;
+    const dy = anchor.y - aim.originY;
+    const distance = Math.hypot(dx, dy);
+    const targetAngle = Math.atan2(dy, dx);
+    let angleDifference = Math.abs(targetAngle - aim.angle);
+    angleDifference = Math.atan2(
+      Math.sin(angleDifference),
+      Math.cos(angleDifference),
+    );
+    if (distance <= 500 && Math.abs(angleDifference) <= 0.28 && distance < closestDistance) {
+      closest = anchor;
+      closestDistance = distance;
+    }
+  }
+
+  if (!closest) {
+    bolometer.tetherState = "searching";
+    bolometer.tetherAnchor = null;
+    bolometer.tetherProgress = 0;
+    showMessage("NO ANCHOR IN LINE");
+    return;
+  }
+
+  bolometer.tetherAnchor = closest;
+  bolometer.tetherState = "connecting";
+  bolometer.tetherProgress = 0;
+  showMessage("TETHER EXTENDING");
+  playTone(132, 0.38, 0.04, "triangle");
+}
+
+function disconnectTether() {
+  bolometer.tetherState = "disconnected";
+  bolometer.tetherAnchor = null;
+  bolometer.tetherProgress = 0;
+  bolometer.tension = 0;
+  bolometer.mechanismActive = false;
+  bolometer.cableLength = 0;
+  showMessage("TETHER DISCONNECTED");
+  playTone(92, 0.22, 0.025, "sawtooth");
 }
 
 function startAmbience() {
@@ -1121,6 +1200,43 @@ function updateBolometer(dt) {
     }
     bolometer.cableLength += (distance - bolometer.cableLength) * Math.min(1, dt * 5);
   }
+  if (bolometer.tetherState === "connecting") {
+    bolometer.tetherProgress = Math.min(1, bolometer.tetherProgress + dt * 2.4);
+    if (bolometer.tetherProgress >= 1) {
+      bolometer.tetherState = "connected";
+      bolometer.cableLength = Math.hypot(
+        bolometer.tetherAnchor.x - (player.x + player.w * 0.5),
+        bolometer.tetherAnchor.y - (player.y + 18),
+      );
+      showMessage("TETHER LOCKED");
+      playTone(74, 0.5, 0.04, "triangle");
+    }
+  } else if (bolometer.tetherState === "searching") {
+    bolometer.tetherProgress = Math.max(0, bolometer.tetherProgress - dt);
+    if (bolometer.tetherProgress === 0) bolometer.tetherState = "disconnected";
+  }
+
+  if (bolometer.tetherState === "connected" && bolometer.tetherAnchor) {
+    const originX = player.x + player.w * 0.5;
+    const originY = player.y + 18;
+    const distance = Math.hypot(
+      bolometer.tetherAnchor.x - originX,
+      bolometer.tetherAnchor.y - originY,
+    );
+    const slack = bolometer.cableLength - distance;
+    const targetTension = Math.max(
+      0,
+      Math.min(100, 100 - slack * 2.2 + Math.abs(player.vx) * 0.08),
+    );
+    bolometer.tension += (targetTension - bolometer.tension) * Math.min(1, dt * 7);
+
+    if (slack < -38 && Math.abs(player.vx) > 130) {
+      player.vx *= 0.86;
+      state.shake = Math.max(state.shake, bolometer.tension / 18);
+    }
+  } else {
+    bolometer.tension *= Math.max(0, 1 - dt * 8);
+  }
   bolometer.pulse = Math.max(0, bolometer.pulse - dt * 0.85);
 }
 
@@ -1156,23 +1272,66 @@ function drawSensor(time) {
 }
 
 function drawWinchCable(time) {
-  if (!bolometer.lockedTarget) return;
+  for (const anchor of world.anchors) {
+    context.save();
+    context.fillStyle =
+      bolometer.tetherAnchor === anchor
+        ? "rgba(191, 211, 201, 0.42)"
+        : "rgba(110, 127, 119, 0.24)";
+    context.beginPath();
+    context.arc(anchor.x, anchor.y, 9, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle =
+      bolometer.tetherAnchor === anchor ? "#aebfb6" : "#58665f";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(anchor.x, anchor.y, 18, 0, Math.PI * 2);
+    context.stroke();
+
+    if (bolometer.tetherAnchor === anchor) {
+      bolometer.winchRotation += bolometer.mechanismActive ? 0.16 : 0.025;
+      context.save();
+      context.translate(anchor.x, anchor.y);
+      context.rotate(bolometer.winchRotation);
+      context.fillStyle = "#7e8d86";
+      context.fillRect(-2, -14, 4, 28);
+      context.fillRect(-14, -2, 28, 4);
+      context.restore();
+    }
+    context.restore();
+  }
+
+  if (!bolometer.tetherAnchor) return;
   const originX = player.x + player.w * 0.5;
   const originY = player.y + 18;
-  const target = bolometer.lockedTarget;
+  const target = bolometer.tetherAnchor;
+  const connection =
+    bolometer.tetherState === "connected"
+      ? 1
+      : bolometer.tetherProgress;
+  const endX = originX + (target.x - originX) * connection;
+  const endY = originY + (target.y - originY) * connection;
+  const tensionOffset =
+    bolometer.tetherState === "connected"
+      ? Math.sin(time * (0.008 + bolometer.tension * 0.00018)) *
+        (2 + bolometer.tension * 0.05)
+      : 0;
   context.save();
-  context.strokeStyle = "rgba(191, 210, 201, 0.82)";
-  context.lineWidth = 1.5;
+  context.strokeStyle =
+    bolometer.tetherState === "connected"
+      ? `rgba(207, 220, 213, ${0.72 + bolometer.tension * 0.002})`
+      : "rgba(191, 210, 201, 0.62)";
+  context.lineWidth = bolometer.tetherState === "connected" ? 2 : 1.5;
   context.setLineDash([7, 5]);
   context.beginPath();
   context.moveTo(originX, originY);
   context.bezierCurveTo(
-    originX + (target.x - originX) * 0.35,
-    originY - 28 + Math.sin(time * 0.004) * 4,
-    originX + (target.x - originX) * 0.72,
-    target.y - 22,
-    target.x,
-    target.y,
+    originX + (endX - originX) * 0.35,
+    originY - 28 + tensionOffset,
+    originX + (endX - originX) * 0.72,
+    endY - 22 + tensionOffset,
+    endX,
+    endY,
   );
   context.stroke();
   context.setLineDash([]);
@@ -1259,10 +1418,39 @@ function drawWorldHud(time) {
 
   drawHeatIndicator();
 
+  context.save();
+  context.fillStyle = "rgba(5, 8, 8, 0.88)";
+  context.fillRect(24, 188, 236, 66);
+  context.strokeStyle = "rgba(157, 172, 164, 0.16)";
+  context.strokeRect(24.5, 188.5, 235, 65);
+  context.fillStyle = "#87958f";
+  context.font = "600 10px 'Segoe UI', sans-serif";
+  context.textAlign = "left";
+  context.fillText("WINCH // CABLE", 42, 211);
+  context.fillStyle =
+    bolometer.tetherState === "connected"
+      ? "#b8cbc1"
+      : bolometer.tetherState === "connecting"
+        ? "#9aa8a2"
+        : "#68766f";
+  context.font = "700 12px 'Segoe UI', sans-serif";
+  context.fillText(bolometer.tetherState.toUpperCase(), 42, 232);
+
+  context.fillStyle = "#303936";
+  context.fillRect(42, 239, 176, 5);
+  context.fillStyle =
+    bolometer.tension > 72
+      ? "#c9a5a0"
+      : bolometer.tension > 38
+        ? "#baaF9b"
+        : "#94aaa0";
+  context.fillRect(42, 239, 176 * bolometer.tension / 100, 5);
+  context.restore();
+
   context.fillStyle = "#68746f";
   context.font = "600 10px 'Segoe UI', sans-serif";
   context.textAlign = "right";
-  context.fillText("E INTERACT  //  R RESET  //  ESC MENU", 936, 516);
+  context.fillText("LMB TETHER  //  E INTERACT  //  R RESET", 936, 516);
 }
 
 function drawMessage() {
@@ -1397,8 +1585,29 @@ window.addEventListener("keydown", (event) => {
       jump();
     }
     if (event.code === "KeyE") {
-      if (Math.abs(player.x - 1700) < 72) showMessage("ARCHIVE NODE READ");
-      else showMessage("NOTHING TO INTERACT WITH");
+      if (
+        bolometer.tetherState === "connected" &&
+        bolometer.tetherAnchor &&
+        Math.abs(player.x - bolometer.tetherAnchor.x) < 220
+      ) {
+        bolometer.mechanismActive = !bolometer.mechanismActive;
+        bolometer.winchRotation = bolometer.mechanismActive ? 1 : 0;
+        showMessage(
+          bolometer.mechanismActive
+            ? `${bolometer.tetherAnchor.mechanism} ENGAGED`
+            : `${bolometer.tetherAnchor.mechanism} RELEASED`,
+        );
+        playTone(
+          bolometer.mechanismActive ? 196 : 112,
+          0.6,
+          0.035,
+          "square",
+        );
+      } else if (Math.abs(player.x - 1700) < 72) {
+        showMessage("ARCHIVE NODE READ");
+      } else {
+        showMessage("NO CONNECTED MECHANISM");
+      }
     }
     if (event.code === "KeyR") resetDevice();
     return;
